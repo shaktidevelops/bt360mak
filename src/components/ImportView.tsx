@@ -1215,6 +1215,20 @@ export const ImportView: React.FC<ImportViewProps> = ({
       }
     }
 
+    // 0D. EXPLICIT BATTRICK CALENDAR CHECK (<body id="calendar">, <title>Battrick - Battrick Calendar</title>)
+    if (input.includes('<body id="calendar"') || input.includes('<title>Battrick - Battrick Calendar</title>') || input.includes('id="battrickcalendar"')) {
+      const calEvents = parseBattrickCalendar(bodyInput);
+      if (calEvents.length > 0) {
+        setParseResult({
+          type: 'calendar',
+          count: calEvents.length,
+          title: `Battrick Season Calendar Detected: ${calEvents.length} Scheduled Days`,
+          calendarEvents: calEvents
+        });
+        return;
+      }
+    }
+
     // 1. PLAYER DETAILS DOMAIN (playerdetails.asp) OR SQUAD ROSTER (squad.asp) — using stripped bodyInput!
     const isSinglePlayerPage = input.includes('<body id="playerdetails"') ||
                                input.includes('id="playerdetails"') ||

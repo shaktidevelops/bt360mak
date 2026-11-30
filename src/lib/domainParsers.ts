@@ -298,16 +298,77 @@ export function parseBattrickDiary(
 }
 
 /**
- * Parses Battrick Calendar / Upcoming Schedule (calendar.asp / fixtures.asp) into CalendarEvents.
+ * Parses Battrick Calendar (calendar.asp) into structured CalendarEvents.
+ * Supports the official 4-column table (Week | Day | Date | Info) and plain text schedules.
  */
 export function parseBattrickCalendar(input: string): CalendarEvent[] {
+  const events: CalendarEvent[] = [];
+
+  // 1. Official Battrick Calendar HTML table (<table class="list"><tbody><tr>...)
+  const tbodyM = input.match(/<table[^>]*class=["'][^"']*list[^"']*["'][^>]*>[\s\S]*?<tbody>([\s\S]*?)<\/tbody>/i);
+  if (tbodyM) {
+    const rows = Array.from(tbodyM[1].matchAll(/<tr([^>]*)>([\s\S]*?)<\/tr>/gi));
+    rows.forEach((rowMatch, idx) => {
+      const trAttrs = rowMatch[1] || '';
+      const trBody = rowMatch[2] || '';
+      if (trBody.includes('<hr')) return;
+
+      const cells = Array.from(trBody.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)).map(c =>
+        c[1].replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim()
+      );
+      if (cells.length < 4) return;
+
+      const [weekNum, dayName, dateStr, info] = cells;
+      if (!dateStr || !info) return;
+
+      const isToday = /class=["'][^"']*today/i.test(trAttrs);
+      const lower = info.toLowerCase();
+
+      let type: CalendarEvent['type'] = 'SPONSOR_PAYMENT';
+      let importance: CalendarEvent['importance'] = isToday ? 'CRITICAL' : 'NORMAL';
+
+      if (lower.includes('fc matches') || lower.includes('first class')) {
+        type = 'MATCH_FC';
+        if (!isToday) importance = 'HIGH';
+      } else if (lower.includes('od league') || lower.includes('cup round') || lower.includes('cup draw') || lower.includes('odi') || lower.includes('world cup')) {
+        type = 'MATCH_OD';
+        if (!isToday) importance = 'HIGH';
+      } else if (lower.includes('bt20') || lower.includes('t20')) {
+        type = 'MATCH_T20';
+        if (!isToday) importance = 'HIGH';
+      } else if (lower.includes('training updates') || lower.includes('birthdays')) {
+        type = 'TRAINING_POP';
+        importance = 'CRITICAL';
+      } else if (lower.includes('youth pulls')) {
+        type = 'YOUTH_DRAFT';
+        if (!isToday) importance = 'HIGH';
+      } else if (lower.includes('financial') || lower.includes('prize money')) {
+        type = 'FINANCE_UPDATE';
+      }
+
+      events.push({
+        id: `cal-w${weekNum}-${dateStr.replace(/[^a-zA-Z0-9]/g, '')}-${idx}`,
+        date: dateStr,
+        dayOfWeek: `Week ${weekNum} • ${dayName}`,
+        time: isToday ? 'TODAY' : '05:00',
+        type,
+        title: info.length > 75 ? info.slice(0, 72) + '...' : info,
+        details: info,
+        importance
+      });
+    });
+
+    if (events.length > 0) return events;
+  }
+
+  // 2. Fallback plain-text schedule parser
   const cleanText = input
+    .replace(/<\/td>\s*<td[^>]*>/gi, ' ')
     .replace(/<\/tr>|<\/div>|<\/li>|<br\s*\/?>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;/g, ' ');
 
   const lines = cleanText.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(l => l.length > 6);
-  const events: CalendarEvent[] = [];
 
   lines.forEach((line, idx) => {
     const dateM = line.match(/(\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}\s+[A-Za-z]{3,9}(?:\s+\d{4})?)/);
