@@ -16,9 +16,9 @@ const SKILL_LEVELS = [
 ];
 
 function extractSkillWord(text: string, label: string): string | undefined {
-  const rx = new RegExp(`${label}[:\\s]*(?:<[^>]+>\\s*)*(${SKILL_LEVELS.join('|')})`, 'i');
+  const rx = new RegExp(`(?:${label})[:\\s]*(?:<[^>]+>\\s*)*(${SKILL_LEVELS.join('|')})`, 'i');
   const m = text.match(rx);
-  return m ? m[1].toLowerCase() : undefined;
+  return m?.[1] ? m[1].toLowerCase() : undefined;
 }
 
 const BOWL_TYPE_MAP: Record<string, string> = {
