@@ -415,6 +415,9 @@ export function App() {
               onImportNets={(newNets) => {
                 setNets(newNets);
               }}
+              onImportCalendar={(newEvents) => {
+                setCalendar(newEvents);
+              }}
             />
           )}
         </main>
