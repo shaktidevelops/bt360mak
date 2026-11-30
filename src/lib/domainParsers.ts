@@ -16,33 +16,56 @@ const SKILL_LEVELS = [
 ];
 
 function extractSkillWord(text: string, label: string): string | undefined {
-  const rx = new RegExp(`${label}[:\\s]+(?:<[^>]+>\\s*)*(${SKILL_LEVELS.join('|')})`, 'i');
+  const rx = new RegExp(`${label}[:\\s]*(?:<[^>]+>\\s*)*(${SKILL_LEVELS.join('|')})`, 'i');
   const m = text.match(rx);
   return m ? m[1].toLowerCase() : undefined;
 }
 
+const BOWL_TYPE_MAP: Record<string, string> = {
+  RF: 'Right-arm Fast',
+  RFM: 'Right-arm Fast Medium',
+  RM: 'Right-arm Medium',
+  RFS: 'Right-arm Finger Spin',
+  RWS: 'Right-arm Wrist Spin',
+  LF: 'Left-arm Fast',
+  LFM: 'Left-arm Fast Medium',
+  LM: 'Left-arm Medium',
+  LFS: 'Left-arm Finger Spin',
+  LWS: 'Left-arm Wrist Spin'
+};
+
 /**
  * Parses a Battrick Player Details page (playerdetails.asp) — HTML or copied plain text.
- * Extracts core attributes, all 11 skills, and career statistics if present.
+ * Extracts core attributes, all 11 skills, and active-tab career statistics.
  */
 export function parseBattrickPlayerDetails(
   input: string,
   clubId: string,
   existingSquad: Player[] = []
 ): Partial<Player> | null {
-  const clean = input.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&#163;|&pound;/g, '£').replace(/\s+/g, ' ');
+  // Isolate #playerdetails + #playerextra if full HTML, stripping navbar/rightmenu
+  const bodySection = input.match(/<div\s+id=["']playerdetails["'][\s\S]*?(?=<div\s+id=["']rightmenu["']|<\/body>|$)/i)?.[0] || input;
+  const clean = bodySection
+    .replace(/<\/td>\s*<td[^>]*>/gi, ' ')
+    .replace(/<\/tr>|<\/div>|<\/p>|<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&#163;|&pound;/g, '£')
+    .replace(/[ \t]+/g, ' ');
 
-  const idMatch = input.match(/playerID=(\d+)/i) || clean.match(/\bID[:\s#]*(\d{5,8})\b/i) || clean.match(/\((\d{5,8})\)/);
+  const h2M = bodySection.match(/<h2[^>]*>([^<(]+?)\s*\((\d{4,8})\)\s*<\/h2>/i);
+  const idMatch = h2M?.[2] ? [h2M[2], h2M[2]] : (bodySection.match(/playerID=(\d+)/i) || clean.match(/\bID[:\s#]*(\d{5,8})\b/i) || clean.match(/\((\d{5,8})\)/));
   const pId = idMatch ? idMatch[1] : undefined;
 
-  // Name extraction from <title> or <h1>/<h2> or first line
-  let name = '';
-  const titleM = input.match(/<h[12][^>]*>([^<]+)<\/h[12]>/i) || input.match(/playerdetails\.asp\?playerID=\d+[^>]*>([^<]+)<\/a>/i);
-  if (titleM && !/battrick|player details/i.test(titleM[1])) {
-    name = titleM[1].replace(/\(\d+\)/, '').trim();
+  let name = h2M ? h2M[1].trim() : '';
+  if (!name) {
+    const titleM = bodySection.match(/<h[12][^>]*>([^<]+)<\/h[12]>/i) || bodySection.match(/playerdetails\.asp\?playerID=\d+[^>]*>([^<]+)<\/a>/i);
+    if (titleM && !/battrick|player details/i.test(titleM[1])) {
+      name = titleM[1].replace(/\(\d+\)/, '').trim();
+    }
   }
   if (!name) {
-    const lineM = clean.match(/^([A-Z][a-zA-Z'-]+(?:\s+[A-Z][a-zA-Z'-]+){1,3})\s*(?:-|–|\(|Age|\d+\s*yo)/);
+    const lineM = clean.match(/^([A-Z][a-zA-Z'-]+(?:\s+[A-Z][a-zA-Z'-]+){1,3})\s*(?:-|–|\(|Age|\d+\s*yo)/m);
     if (lineM) name = lineM[1].trim();
   }
 
@@ -52,50 +75,101 @@ export function parseBattrickPlayerDetails(
 
   if (!finalId && !finalName) return null;
 
-  const ageM = clean.match(/(?:Age|aged?)[:\s]*(\d{2})/i) || clean.match(/(\d{2})\s*(?:yo|years?\s*old)/i);
-  const wageM = clean.match(/Wage[:\s]*£?\s*([0-9,]+)/i);
-  const btiM = clean.match(/(?:BTI|BTR)[:\s]*([0-9,]+)/i);
+  const ageM = clean.match(/Age:\s*(\d{2})/i) || clean.match(/(\d{2})\s*(?:yo|years?\s*old)/i);
+  const wageM = bodySection.match(/class=["']player_wage["'][^>]*>([0-9,]+)/i) || clean.match(/Wages?:\s*£?\s*([0-9,]+)/i);
+  const btiM = clean.match(/(?:Battrick\s*Rating|BTI|BTR):\s*([0-9,]+)/i);
 
+  const spanBatHand = bodySection.match(/class=["']player_bathand["'][^>]*>(LH|RH)/i);
+  const spanBowlHand = bodySection.match(/class=["']player_bowlhand["'][^>]*>(L|R)/i);
+  const spanBowlType = bodySection.match(/class=["']player_bowltype["'][^>]*>([A-Za-z]+)/i);
   const batHandM = clean.match(/(Right|Left)[-\s]*hand(?:ed)?\s*batsman/i) || clean.match(/\b(RHB|LHB)\b/i);
   const bowlTypeM = clean.match(/((?:Right|Left)[-\s]*arm\s*(?:Fast|Fast Medium|Medium|Finger Spin|Wrist Spin|Slow)(?:\s*(?:Off|Leg)\s*Spin)?)/i);
 
-  const batting = extractSkillWord(input, 'Batting') || existing?.batting || 'mediocre';
-  const bowling = extractSkillWord(input, 'Bowling') || existing?.bowling || 'mediocre';
-  const keeping = extractSkillWord(input, 'Wicket\\s*Keeping|Keeping') || existing?.keeping || 'worthless';
-  const fielding = extractSkillWord(input, 'Fielding') || existing?.fielding || 'mediocre';
-  const concentration = extractSkillWord(input, 'Concentration') || existing?.concentration || 'mediocre';
-  const consistency = extractSkillWord(input, 'Consistency') || existing?.consistency || 'mediocre';
-  const stamina = extractSkillWord(input, 'Stamina') || existing?.stamina || 'competent';
-  const form = extractSkillWord(input, 'Form') || existing?.form || 'proficient';
-  const leadership = extractSkillWord(input, 'Leadership') || existing?.leadership || 'worthless';
-  const experience = extractSkillWord(input, 'Experience') || existing?.experience || 'worthless';
-  const fatigueM = clean.match(/Fatigue[:\s]*([a-zA-Z]+)/i);
+  let bowlingType = existing?.bowling_type || 'Right-arm Medium';
+  if (spanBowlHand && spanBowlType) {
+    const code = `${spanBowlHand[1].toUpperCase()}${spanBowlType[1].replace(/bowler/i, '').trim().toUpperCase()}`;
+    bowlingType = BOWL_TYPE_MAP[code] || bowlingType;
+  } else if (bowlTypeM) {
+    bowlingType = bowlTypeM[1].trim();
+  }
+
+  const batting = extractSkillWord(bodySection, 'Batting') || existing?.batting || 'mediocre';
+  const bowling = extractSkillWord(bodySection, 'Bowling') || existing?.bowling || 'mediocre';
+  const keeping = extractSkillWord(bodySection, 'Wicket\\s*Keeping|Keeping') || existing?.keeping || 'worthless';
+  const fielding = extractSkillWord(bodySection, 'Fielding') || existing?.fielding || 'mediocre';
+  const concentration = extractSkillWord(bodySection, 'Concentration') || existing?.concentration || 'mediocre';
+  const consistency = extractSkillWord(bodySection, 'Consistency') || existing?.consistency || 'mediocre';
+  const stamina = extractSkillWord(bodySection, 'Stamina') || existing?.stamina || 'competent';
+
+  const batFormM = bodySection.match(/class=["']player_batform["'][^>]*>(?:<[^>]+>)*([a-zA-Z]+)/i);
+  const fitnessM = bodySection.match(/class=["']player_fitness["'][^>]*>(?:<[^>]+>)*([a-zA-Z]+)/i);
+  const leadM = bodySection.match(/class=["']player_leadership["'][^>]*>(?:<[^>]+>)*([a-zA-Z]+)/i);
+  const expM = bodySection.match(/class=["']player_experience["'][^>]*>[\s\S]*?>([a-zA-Z]+)<\/a>/i);
+
+  const form = batFormM?.[1]?.toLowerCase() || extractSkillWord(bodySection, 'Form') || existing?.form || 'proficient';
+  const fatigue = fitnessM?.[1]?.toLowerCase() || clean.match(/Fatigue[:\s]*([a-zA-Z]+)/i)?.[1]?.toLowerCase() || existing?.fatigue || 'sublime';
+  const leadership = leadM?.[1]?.toLowerCase() || extractSkillWord(bodySection, 'Leadership') || existing?.leadership || 'worthless';
+  const experience = expM?.[1]?.toLowerCase() || extractSkillWord(bodySection, 'Experience') || existing?.experience || 'worthless';
 
   const age = ageM ? parseInt(ageM[1]) : (existing?.age ?? 20);
   const wage = wageM ? parseInt(wageM[1].replace(/,/g, '')) : (existing?.wage ?? 500);
   const bti = btiM ? parseInt(btiM[1].replace(/,/g, '')) : (existing?.bti ?? 5000);
 
-  // Parse career stats table rows if present (First Class, One Day, BT20, Friendly)
-  const parseFormatRow = (labelRx: RegExp, fallback?: PlayerStats): PlayerStats => {
-    const m = clean.match(new RegExp(`${labelRx.source}\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+(\\d+\\*?)\\s+([0-9.]+)\\s+(\\d+)\\s+(\\d+)`, 'i'));
-    if (!m) return fallback ? { ...fallback } : { ...EMPTY_STATS };
-    return {
-      ...(fallback || EMPTY_STATS),
-      matches: parseInt(m[1]) || 0,
-      innings: parseInt(m[2]) || 0,
-      notOuts: parseInt(m[3]) || 0,
-      runs: parseInt(m[4]) || 0,
-      highestScore: m[5] || '-',
-      average: parseFloat(m[6]) || 0,
-      centuries: parseInt(m[7]) || 0,
-      fifties: parseInt(m[8]) || 0
-    };
-  };
+  // Detect selected tab in #playerextra (<li id="tab1" class="selected">...OD</a>)
+  const selectedTabM = bodySection.match(/<li[^>]*class=["'][^"']*selected[^"']*["'][^>]*>[\s\S]*?>([A-Za-z0-9]+)<\/a>/i);
+  const activeTabCode = selectedTabM?.[1]?.toUpperCase() || '';
 
-  const statsFC = parseFormatRow(/First\s*Class|FC/, existing?.statsFC);
-  const statsOD = parseFormatRow(/One\s*Day|OD|List\s*A/, existing?.statsOD);
-  const statsT20 = parseFormatRow(/BT20|T20/, existing?.statsT20);
-  const statsFriendly = parseFormatRow(/Friendly/, existing?.statsFriendly);
+  let statsFC = existing?.statsFC ? { ...existing.statsFC } : { ...EMPTY_STATS };
+  let statsOD = existing?.statsOD ? { ...existing.statsOD } : { ...EMPTY_STATS };
+  let statsT20 = existing?.statsT20 ? { ...existing.statsT20 } : { ...EMPTY_STATS };
+  let statsFriendly = existing?.statsFriendly ? { ...existing.statsFriendly } : { ...EMPTY_STATS };
+
+  // Parse Career row from Batting & Bowling tables in #statsfr
+  const statsBox = bodySection.match(/<div\s+id=["']statsfr["'][\s\S]*/i)?.[0] || '';
+  if (statsBox && activeTabCode) {
+    const tables = statsBox.match(/<table[\s\S]*?<\/table>/gi) || [];
+    const batTable = tables[0] || '';
+    const bowlTable = tables[1] || '';
+
+    const batCareerRow = batTable.match(/<tr[^>]*>[\s\S]*?<th[^>]*>\s*Career\s*<\/th>([\s\S]*?)<\/tr>/i)?.[1];
+    const bowlCareerRow = bowlTable.match(/<tr[^>]*>[\s\S]*?<th[^>]*>\s*Career\s*<\/th>([\s\S]*?)<\/tr>/i)?.[1];
+
+    const parsedStats: PlayerStats = { ...EMPTY_STATS };
+    if (batCareerRow) {
+      const cells = Array.from(batCareerRow.matchAll(/<td[^>]*>([\s\S]*?)(?=<td|<\/tr|$)/gi)).map(m => m[1].replace(/<[^>]+>/g, '').trim());
+      if (cells.length >= 11) {
+        parsedStats.matches = parseInt(cells[0]) || 0;
+        parsedStats.innings = parseInt(cells[1]) || 0;
+        parsedStats.runs = parseInt(cells[2]) || 0;
+        parsedStats.notOuts = parseInt(cells[3]) || 0;
+        parsedStats.average = parseFloat(cells[4]) || 0;
+        parsedStats.strikeRate = parseFloat(cells[5]) || 0;
+        parsedStats.highestScore = cells[6] || '-';
+        parsedStats.catches = parseInt(cells[7]) || 0;
+        parsedStats.stumpings = parseInt(cells[8]) || 0;
+        parsedStats.fifties = parseInt(cells[9]) || 0;
+        parsedStats.centuries = parseInt(cells[10]) || 0;
+      }
+    }
+    if (bowlCareerRow) {
+      const cells = Array.from(bowlCareerRow.matchAll(/<td[^>]*>([\s\S]*?)(?=<td|<\/tr|$)/gi)).map(m => m[1].replace(/<[^>]+>/g, '').trim());
+      if (cells.length >= 9) {
+        parsedStats.oversBowled = parseFloat(cells[0]) || 0;
+        parsedStats.runsConceded = parseInt(cells[2]) || 0;
+        parsedStats.wickets = parseInt(cells[3]) || 0;
+        parsedStats.bowlingAverage = parseFloat(cells[4]) || 0;
+        parsedStats.bowlingStrikeRate = parseFloat(cells[5]) || 0;
+        parsedStats.economy = parseFloat(cells[6]) || 0;
+        parsedStats.bestBowling = cells[7] || '-';
+        parsedStats.fiveWickets = parseInt(cells[8]) || 0;
+      }
+    }
+
+    if (activeTabCode === 'OD') statsOD = parsedStats;
+    else if (activeTabCode === 'BT20' || activeTabCode === 'T20') statsT20 = parsedStats;
+    else if (activeTabCode === 'FC') statsFC = parsedStats;
+    else if (activeTabCode === 'F') statsFriendly = parsedStats;
+  }
 
   return {
     ...(existing || {}),
@@ -105,8 +179,8 @@ export function parseBattrickPlayerDetails(
     age,
     wage,
     bti,
-    batting_hand: batHandM ? (batHandM[1].toUpperCase().startsWith('L') ? 'Left hand batsman' : 'Right hand batsman') : (existing?.batting_hand || 'Right hand batsman'),
-    bowling_type: bowlTypeM ? bowlTypeM[1].trim() : (existing?.bowling_type || 'Right arm medium'),
+    batting_hand: spanBatHand ? (spanBatHand[1].toUpperCase() === 'LH' ? 'Left hand batsman' : 'Right hand batsman') : (batHandM ? (batHandM[1].toUpperCase().startsWith('L') ? 'Left hand batsman' : 'Right hand batsman') : (existing?.batting_hand || 'Right hand batsman')),
+    bowling_type: bowlingType,
     batting,
     bowling,
     keeping,
@@ -115,7 +189,7 @@ export function parseBattrickPlayerDetails(
     consistency,
     stamina,
     form,
-    fatigue: fatigueM ? fatigueM[1].toLowerCase() : (existing?.fatigue || 'energised'),
+    fatigue,
     leadership,
     experience,
     subskill: existing?.subskill ?? 0,

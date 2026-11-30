@@ -1163,7 +1163,10 @@ export const ImportView: React.FC<ImportViewProps> = ({
     }
 
     // 1. PLAYER DETAILS DOMAIN (playerdetails.asp) OR SQUAD ROSTER (squad.asp) — using stripped bodyInput!
-    const isSinglePlayerPage = (input.includes('<title>Battrick - Player Details</title>') || bodyInput.includes('playerdetails.asp')) && !bodyInput.includes('squad.asp') && (bodyInput.match(/playerdetails\.asp\?playerID=/gi) || []).length <= 2;
+    const isSinglePlayerPage = input.includes('<body id="playerdetails"') ||
+                               input.includes('id="playerdetails"') ||
+                               input.includes('&#187; Details</title>') ||
+                               (bodyInput.includes('playerdetails.asp') && !bodyInput.includes('squad.asp') && !bodyInput.includes('class="player"'));
     if (isSinglePlayerPage || (bodyInput.includes('Leadership:') && bodyInput.includes('Experience:') && !bodyInput.includes('squad.asp') && (bodyInput.match(/class="player"/g) || []).length <= 1)) {
       const singleP = parseBattrickPlayerDetails(bodyInput, club.id, squad);
       if (singleP && singleP.name) {
