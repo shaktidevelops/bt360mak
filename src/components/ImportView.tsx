@@ -1200,6 +1200,21 @@ export const ImportView: React.FC<ImportViewProps> = ({
       }
     }
 
+    // 0C. EXPLICIT TEAM DIARY CHECK (<body id="diary">, <title>Battrick - Team Diary</title>)
+    if (input.includes('<body id="diary"') || input.includes('<title>Battrick - Team Diary</title>') || input.includes('&#187; Diary</div>')) {
+      const { events, trainingLogs } = parseBattrickDiary(bodyInput, club.id);
+      if (events.length > 0 || trainingLogs.length > 0) {
+        setParseResult({
+          type: 'diary',
+          count: events.length || trainingLogs.length,
+          title: `Battrick Club Diary Detected: ${events.length} Events, ${trainingLogs.length} Training Pops`,
+          calendarEvents: events,
+          trainingLogs
+        });
+        return;
+      }
+    }
+
     // 1. PLAYER DETAILS DOMAIN (playerdetails.asp) OR SQUAD ROSTER (squad.asp) — using stripped bodyInput!
     const isSinglePlayerPage = input.includes('<body id="playerdetails"') ||
                                input.includes('id="playerdetails"') ||
