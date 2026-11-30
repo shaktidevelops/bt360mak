@@ -1665,7 +1665,13 @@ export const ImportView: React.FC<ImportViewProps> = ({
         setRawText('');
         setParseResult(null);
       } else if ((parseResult.type === 'diary' || parseResult.type === 'calendar') && parseResult.calendarEvents) {
-        const mergedCalendar = [...parseResult.calendarEvents, ...calendar].slice(0, 100);
+        const seenEv = new Set<string>();
+        const mergedCalendar = [...parseResult.calendarEvents, ...calendar].filter(ev => {
+          const key = `${ev.date}|${ev.details}`;
+          if (seenEv.has(key)) return false;
+          seenEv.add(key);
+          return true;
+        }).slice(0, 100);
         if (onImportCalendar) onImportCalendar(mergedCalendar);
         localStorage.setItem('bt360_calendar', JSON.stringify(mergedCalendar));
 
