@@ -1139,10 +1139,33 @@ export const ImportView: React.FC<ImportViewProps> = ({
     const currentFmt = overrideFormat !== undefined ? overrideFormat : formatOverride;
     const formatArg = currentFmt === 'auto' ? undefined : currentFmt;
 
-    // 1. PLAYER DETAILS DOMAIN (playerdetails.asp) OR SQUAD ROSTER (squad.asp)
-    const isSinglePlayerPage = input.includes('playerdetails.asp') && !input.includes('squad.asp') && (input.match(/playerdetails\.asp\?playerID=/gi) || []).length <= 2;
-    if (isSinglePlayerPage || (input.includes('Leadership:') && input.includes('Experience:') && !input.includes('squad.asp') && (input.match(/class="player"/g) || []).length <= 1)) {
-      const singleP = parseBattrickPlayerDetails(input, club.id, squad);
+    // Strip Battrick top navbar (#menubarwrapper) so navbar links (squad.asp, finances.asp, etc.) never cause false detection!
+    const bodyInput = input.replace(/<div\s+id=["']menubarwrapper["'][\s\S]*?(?=<div\s+id=["']page["']|$)/i, '');
+
+    // 0. EXPLICIT PAVILION / CLUB OFFICE CHECK FIRST (<body id="office">, <title>Battrick - Pavilion</title>, id="officeInfo")
+    if (
+      input.includes('<body id="office"') ||
+      input.includes('<title>Battrick - Pavilion</title>') ||
+      input.includes('id="officeInfo"') ||
+      input.includes('&#187; Pavilion')
+    ) {
+      const pavilionData = parseBattrickPavilion(input, club.id);
+      if (pavilionData && Object.keys(pavilionData.clubUpdates).length > 0) {
+        setParseResult({
+          type: 'office',
+          count: 1,
+          title: `Battrick Pavilion Detected: ${pavilionData.clubUpdates.name || club.name} (${pavilionData.clubUpdates.id ? '#' + pavilionData.clubUpdates.id : 'Headquarters'})`,
+          clubUpdates: pavilionData.clubUpdates,
+          stadiumTiers: pavilionData.stadiumTiers
+        });
+        return;
+      }
+    }
+
+    // 1. PLAYER DETAILS DOMAIN (playerdetails.asp) OR SQUAD ROSTER (squad.asp) — using stripped bodyInput!
+    const isSinglePlayerPage = (input.includes('<title>Battrick - Player Details</title>') || bodyInput.includes('playerdetails.asp')) && !bodyInput.includes('squad.asp') && (bodyInput.match(/playerdetails\.asp\?playerID=/gi) || []).length <= 2;
+    if (isSinglePlayerPage || (bodyInput.includes('Leadership:') && bodyInput.includes('Experience:') && !bodyInput.includes('squad.asp') && (bodyInput.match(/class="player"/g) || []).length <= 1)) {
+      const singleP = parseBattrickPlayerDetails(bodyInput, club.id, squad);
       if (singleP && singleP.name) {
         setParseResult({
           type: 'playerdetails',
@@ -1154,15 +1177,15 @@ export const ImportView: React.FC<ImportViewProps> = ({
       }
     }
 
-    const hasSquadMarkers = input.includes('squad.asp') ||
-                            input.includes('playerdetails.asp') ||
-                            input.includes('player_age') ||
-                            input.includes('player_wage') ||
-                            input.includes('class="player"') ||
-                            (input.includes('Batting') && input.includes('Bowling') && (input.includes('BTI') || input.includes('BTR') || input.includes('Wage')));
+    const hasSquadMarkers = input.includes('<title>Battrick - Squad</title>') ||
+                            bodyInput.includes('squad.asp') ||
+                            bodyInput.includes('player_age') ||
+                            bodyInput.includes('player_wage') ||
+                            bodyInput.includes('class="player"') ||
+                            (bodyInput.includes('Batting') && bodyInput.includes('Bowling') && (bodyInput.includes('BTI') || bodyInput.includes('BTR') || bodyInput.includes('Wage')));
 
     if (hasSquadMarkers) {
-      const extractedPlayers = extractPlayersFromHtml(input, club.id);
+      const extractedPlayers = extractPlayersFromHtml(bodyInput, club.id);
       if (extractedPlayers.length > 0) {
         setParseResult({
           type: 'squad',
@@ -1223,8 +1246,8 @@ export const ImportView: React.FC<ImportViewProps> = ({
     }
 
     // 4. FINANCES DOMAIN (finances.asp)
-    if (input.includes('Account Summary') || input.includes('Current Balance') || input.includes('Paid Out') || input.includes('finances.asp') || input.includes('Gate Receipts')) {
-      const { finances: parsedFinances, bankBalance } = parseBattrickFinances(input, club.id);
+    if (input.includes('<title>Battrick - Finances</title>') || bodyInput.includes('Account Summary') || bodyInput.includes('Current Balance') || bodyInput.includes('Paid Out') || bodyInput.includes('finances.asp') || bodyInput.includes('Gate Receipts')) {
+      const { finances: parsedFinances, bankBalance } = parseBattrickFinances(bodyInput, club.id);
       setParseResult({
         type: 'finances',
         count: parsedFinances.length,
@@ -1236,8 +1259,8 @@ export const ImportView: React.FC<ImportViewProps> = ({
     }
 
     // 5. NETS & TRAINING DOMAIN (nets.asp)
-    if (input.includes('Training Sessions') || input.includes('Squad training') || input.includes('None of your players were trained last week') || input.includes('nets.asp') || /Net\s*#?\d+/i.test(input)) {
-      const netAllocations = parseBattrickNets(input, club.id, squad);
+    if (input.includes('<title>Battrick - Nets</title>') || bodyInput.includes('Training Sessions') || bodyInput.includes('Squad training') || bodyInput.includes('None of your players were trained last week') || bodyInput.includes('nets.asp') || /Net\s*#?\d+/i.test(bodyInput)) {
+      const netAllocations = parseBattrickNets(bodyInput, club.id, squad);
       setParseResult({
         type: 'nets',
         count: netAllocations.length,
@@ -1248,8 +1271,8 @@ export const ImportView: React.FC<ImportViewProps> = ({
     }
 
     // 6. CLUB DIARY DOMAIN (diary.asp)
-    if (input.includes('diary.asp') || input.includes('Club Diary') || (input.includes('popped') && !input.includes('First Innings'))) {
-      const { events, trainingLogs } = parseBattrickDiary(input, club.id);
+    if (input.includes('<title>Battrick - Diary</title>') || bodyInput.includes('diary.asp') || bodyInput.includes('Club Diary') || (bodyInput.includes('popped') && !bodyInput.includes('First Innings'))) {
+      const { events, trainingLogs } = parseBattrickDiary(bodyInput, club.id);
       if (events.length > 0 || trainingLogs.length > 0) {
         setParseResult({
           type: 'diary',
@@ -1263,8 +1286,8 @@ export const ImportView: React.FC<ImportViewProps> = ({
     }
 
     // 7. CALENDAR & UPCOMING SCHEDULE DOMAIN (calendar.asp)
-    if (input.includes('calendar.asp') || input.includes('Club Calendar') || (input.includes('Upcoming') && (input.includes('First Class') || input.includes('One Day') || input.includes('BT20')))) {
-      const calEvents = parseBattrickCalendar(input);
+    if (input.includes('<title>Battrick - Calendar</title>') || bodyInput.includes('calendar.asp') || bodyInput.includes('Club Calendar') || (bodyInput.includes('Upcoming') && (bodyInput.includes('First Class') || bodyInput.includes('One Day') || bodyInput.includes('BT20')))) {
+      const calEvents = parseBattrickCalendar(bodyInput);
       if (calEvents.length > 0) {
         setParseResult({
           type: 'calendar',
@@ -1276,9 +1299,9 @@ export const ImportView: React.FC<ImportViewProps> = ({
       }
     }
 
-    // 6. MULTI-FIXTURES DOMAIN (fixtures.asp)
-    if (input.includes('fixtures.asp') || (input.includes('Previous Matches') && input.includes('matchID='))) {
-      const fixturesList = parseBattrickFixtures(input, club.id);
+    // 8. MULTI-FIXTURES DOMAIN (fixtures.asp)
+    if (bodyInput.includes('fixtures.asp') || (bodyInput.includes('Previous Matches') && bodyInput.includes('matchID='))) {
+      const fixturesList = parseBattrickFixtures(bodyInput, club.id);
       if (fixturesList.length > 0) {
         setParseResult({
           type: 'fixtures',

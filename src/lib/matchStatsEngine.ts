@@ -404,37 +404,52 @@ export interface ParsedPavilion {
 export function parseBattrickPavilion(input: string, fallbackClubId: string = ''): ParsedPavilion | null {
   if (!input || input.length < 30) return null;
 
+  // Strip Battrick top navbar (#menubarwrapper) so navbar links never interfere
+  const strippedHtml = input.replace(/<div\s+id=["']menubarwrapper["'][\s\S]*?(?=<div\s+id=["']page["']|$)/i, '');
+  const textBody = strippedHtml
+    .replace(/<\/th>\s*<td[^>]*>/gi, ': ')
+    .replace(/<\/tr>|<\/div>|<\/li>|<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&#187;/g, '»')
+    .replace(/&#163;|&pound;/g, '£')
+    .replace(/[ \t]+/g, ' ');
+
   // Verify that this is genuine Pavilion / Club Office / Headquarters content
   const isPavilion = 
-    input.includes('default.asp') ||
-    input.includes('office.asp') ||
-    input.includes('club.asp') ||
-    input.includes('Pavilion') ||
-    input.includes('Club Members:') ||
-    input.includes('Youth Academy Condition') ||
-    input.includes('Intensive Training Sessions') ||
-    input.includes("Fan's Mood:") ||
-    input.includes('Fan Club:') ||
-    (input.includes('Manager:') && (input.includes('First Class:') || input.includes('One Day:') || input.includes('Ground:')));
+    input.includes('<body id="office"') ||
+    input.includes('<title>Battrick - Pavilion</title>') ||
+    input.includes('id="officeInfo"') ||
+    strippedHtml.includes('default.asp') ||
+    strippedHtml.includes('office.asp') ||
+    strippedHtml.includes('club.asp') ||
+    strippedHtml.includes('Pavilion') ||
+    textBody.includes('General Manager:') ||
+    textBody.includes('Club Members:') ||
+    textBody.includes('Youth Academy Condition') ||
+    textBody.includes('Intensive Training Sessions') ||
+    textBody.includes("Fan's Mood:") ||
+    textBody.includes('Fan Club:') ||
+    (textBody.includes('Manager:') && (textBody.includes('First Class') || textBody.includes('One Day') || textBody.includes('Ground:')));
 
   if (!isPavilion) return null;
 
   const clubUpdates: Partial<Club> = {};
 
   // 1. Club Name & ID
-  const pageTitleMatch = input.match(/<div\s+id=["']pagetitle["'][^>]*>([^<]+?)(?:&#187;|&#8250;|>|\s+Pavilion|\s+Office|\s*$)/i);
-  const h2Match = input.match(/<h2[^>]*>(?:Club:\s*)?([A-Za-z0-9\s\.\-_]+?)(?:\s*\((?:#)?(\d+)\))?<\/h2>/i);
-  const clubTextMatch = input.match(/Club:\s*([A-Za-z0-9\s\.\-_]+?)(?:\s*\((?:#)?(\d+)\)|\s*#(\d+)|$)/im);
-  const teamLinkMatch = input.match(/clubdetails\.asp\?teamID=(\d+)["'][^>]*>([^<]+)<\/a>/i);
+  const h2Match = strippedHtml.match(/<h2[^>]*>(?:Club:\s*)?([A-Za-z0-9\s.\-_]+?)\s*\((?:#)?(\d+)\)\s*<\/h2>/i);
+  const pageTitleMatch = strippedHtml.match(/<div\s+id=["']pagetitle["'][^>]*>[\s\S]*?<a[^>]*>([^<]+)<\/a>\s*(?:&#187;|»|&raquo;|\s+Pavilion)/i);
+  const teamLinkMatch = strippedHtml.match(/(?:office|clubdetails)\.asp\?teamID=(\d+)["'][^>]*>([^<]+)<\/a>/i);
+  const clubTextMatch = textBody.match(/Club:\s*([A-Za-z0-9\s.\-_]+?)(?:\s*\((?:#)?(\d+)\)|\s*#(\d+)|$)/im);
 
-  if (teamLinkMatch) {
+  if (h2Match && h2Match[1].trim()) {
+    clubUpdates.name = h2Match[1].trim();
+    clubUpdates.id = h2Match[2].trim();
+  } else if (teamLinkMatch) {
     clubUpdates.id = teamLinkMatch[1].trim();
-    clubUpdates.name = teamLinkMatch[2].replace(/&#187;/g, '').trim();
+    clubUpdates.name = teamLinkMatch[2].replace(/»|&#187;/g, '').trim();
   } else if (pageTitleMatch && pageTitleMatch[1].trim() && !pageTitleMatch[1].toLowerCase().includes('battrick')) {
     clubUpdates.name = pageTitleMatch[1].trim();
-  } else if (h2Match && h2Match[1].trim()) {
-    clubUpdates.name = h2Match[1].trim();
-    if (h2Match[2]) clubUpdates.id = h2Match[2].trim();
   } else if (clubTextMatch && clubTextMatch[1].trim()) {
     clubUpdates.name = clubTextMatch[1].trim();
     if (clubTextMatch[2] || clubTextMatch[3]) clubUpdates.id = (clubTextMatch[2] || clubTextMatch[3]).trim();
@@ -442,44 +457,43 @@ export function parseBattrickPavilion(input: string, fallbackClubId: string = ''
 
   // Fallback ID search if not yet found
   if (!clubUpdates.id) {
-    const idM = input.match(/teamID=(\d+)/i) || 
-                input.match(/clubID=(\d+)/i) ||
-                input.match(/\(#?(\d{4,8})\)/) ||
-                input.match(/(?:Club\s+ID|Team\s+ID)[:\s]*#?(\d{4,8})/i);
+    const idM = strippedHtml.match(/teamID=(\d+)/i) || 
+                strippedHtml.match(/clubID=(\d+)/i) ||
+                textBody.match(/\(#?(\d{4,8})\)/) ||
+                textBody.match(/(?:Club\s+ID|Team\s+ID)[:\s]*#?(\d{4,8})/i);
     if (idM) clubUpdates.id = idM[1].trim();
   }
 
-  // 2. Manager
-  const mgrM = input.match(/Manager[:\s]*(?:<[^>]+>)*\s*([A-Za-z0-9\s\.\-_]+?)(?:<|\n|$)/i);
+  // 2. Manager (supports "General Manager: Devs (137061)" or "Manager: Devs")
+  const mgrM = textBody.match(/(?:General\s+)?Manager:\s*([^\n\r(]+)/i);
   if (mgrM) {
-    const mgrClean = mgrM[1].replace(/<[^>]+>/g, '').trim();
+    const mgrClean = mgrM[1].trim();
     if (mgrClean && !mgrClean.toLowerCase().includes('unassigned')) clubUpdates.manager = mgrClean;
   }
 
   // 3. Country / Region
-  const regM = input.match(/Region[:\s]*(?:<[^>]+>)*\s*([A-Za-z\s]+?)(?:<|\n|$)/i) ||
-               input.match(/Country[:\s]*(?:<[^>]+>)*\s*([A-Za-z\s]+?)(?:<|\n|$)/i);
+  const regM = textBody.match(/Region:\s*([^\n\r]+)/i) ||
+               textBody.match(/Country:\s*([^\n\r]+)/i);
   if (regM) {
-    const regClean = regM[1].replace(/<[^>]+>/g, '').trim();
+    const regClean = regM[1].trim();
     if (regClean) clubUpdates.region = regClean;
   }
 
-  // 4. Leagues & Divisions
-  const fcM = input.match(/First\s*Class[:\s]*(?:<[^>]+>)*\s*([IVXLCDM0-9.]+(?:\s*\([^)]+\))?)/i) ||
-              input.match(/\bFC[:\s]*(?:<[^>]+>)*\s*([IVXLCDM0-9.]+)/i);
+  // 4. Leagues & Divisions (supports "First Class League: #5 in VII.18" or "First Class: VII.18")
+  const fcM = textBody.match(/First\s*Class(?:\s*League)?:\s*(?:#\d+\s+in\s+)?([IVXLCDM]+\.\d+(?:\s*\([^)]+\))?)/i) ||
+              textBody.match(/\bFC:\s*(?:#\d+\s+in\s+)?([IVXLCDM]+\.\d+)/i);
   if (fcM) clubUpdates.division_fc = fcM[1].trim();
 
-  const odM = input.match(/One\s*Day[:\s]*(?:<[^>]+>)*\s*([IVXLCDM0-9.]+(?:\s*\([^)]+\))?)/i) ||
-              input.match(/\bOD[:\s]*(?:<[^>]+>)*\s*([IVXLCDM0-9.]+)/i);
+  const odM = textBody.match(/One\s*Day(?:\s*League)?:\s*(?:#\d+\s+in\s+)?([IVXLCDM]+\.\d+(?:\s*\([^)]+\))?)/i) ||
+              textBody.match(/\bOD:\s*(?:#\d+\s+in\s+)?([IVXLCDM]+\.\d+)/i);
   if (odM) clubUpdates.division_od = odM[1].trim();
 
-  const t20M = input.match(/(?:BT20|Twenty20|T20)[:\s]*(?:<[^>]+>)*\s*([IVXLCDM0-9.]+(?:\s*\([^)]+\))?)/i);
+  const t20M = textBody.match(/(?:BT20|Twenty20|T20)(?:\s*League)?:\s*(?:#\d+\s+in\s+)?([IVXLCDM]+\.\d+(?:\s*\([^)]+\))?)/i);
   if (t20M) clubUpdates.division_t20 = t20M[1].trim();
 
   // 5. Ground & Capacity
-  const groundM = input.match(/Ground[:\s]*(?:<[^>]+>)*\s*<a[^>]*href=["'][^"']*grounddetails\.asp\?groundID=\d+["'][^>]*>([^<]+)<\/a>/i) ||
-                  input.match(/Ground[:\s]*(?:<[^>]+>)*\s*<a[^>]*>([^<]+)<\/a>/i) ||
-                  input.match(/Ground[:\s]*(?:<[^>]+>)*\s*([^<\n\r]+?)(?:<|\n|$)/i);
+  const groundM = textBody.match(/Ground:\s*([^\n\r(]+)/i) ||
+                  strippedHtml.match(/Ground[:\s]*(?:<[^>]+>)*\s*<a[^>]*>([^<]+)<\/a>/i);
   let stadiumName: string | undefined;
   if (groundM) {
     stadiumName = groundM[1].replace(/<[^>]+>/g, '').trim();
