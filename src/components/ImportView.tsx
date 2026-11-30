@@ -1311,7 +1311,7 @@ export const ImportView: React.FC<ImportViewProps> = ({
     }
 
     // 6. CLUB DIARY DOMAIN (diary.asp)
-    if (input.includes('<title>Battrick - Diary</title>') || bodyInput.includes('diary.asp') || bodyInput.includes('Club Diary') || (bodyInput.includes('popped') && !bodyInput.includes('First Innings'))) {
+    if (input.includes('<body id="diary"') || input.includes('Team Diary') || input.includes('<title>Battrick - Diary</title>') || bodyInput.includes('diary.asp') || bodyInput.includes('Club Diary') || (bodyInput.includes('popped') && !bodyInput.includes('First Innings'))) {
       const { events, trainingLogs } = parseBattrickDiary(bodyInput, club.id);
       if (events.length > 0 || trainingLogs.length > 0) {
         setParseResult({

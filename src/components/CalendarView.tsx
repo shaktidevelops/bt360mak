@@ -11,6 +11,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ events }) => {
 
   const filteredEvents = events.filter(e => {
     if (filterType === 'ALL') return true;
+    if (filterType === 'DIARY') return e.dayOfWeek === 'Diary' || e.id.startsWith('diary-');
     if (filterType === 'MATCHES') return e.type.startsWith('MATCH');
     if (filterType === 'TRAINING') return e.type === 'TRAINING_POP' || e.type === 'YOUTH_DRAFT';
     if (filterType === 'FINANCE') return e.type === 'FINANCE_UPDATE' || e.type === 'SPONSOR_PAYMENT';
@@ -24,18 +25,18 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ events }) => {
         <div>
           <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-emerald-700">
             <CalendarDays className="w-4 h-4 text-emerald-600" />
-            <span>Clubhouse Calendar & Operational Schedule</span>
+            <span>Clubhouse Calendar &amp; Team Diary</span>
           </div>
           <h2 className="text-2xl font-black text-slate-900 mt-1">
-            Weekly Battrick Cycle & Event Timeline
+            Club Diary, Fixtures &amp; Event Timeline
           </h2>
           <p className="text-xs text-slate-600 mt-1 max-w-2xl leading-relaxed">
-            Covers the complete 7-day domestic schedule: Friday Skill Pops, Saturday Youth Pulls, Sunday Financial Settlements, and Tuesday/Thursday/Friday Matchdays.
+            View all imported <span className="font-bold text-emerald-800">Team Diary (`diary.asp`)</span> entries, upcoming matchdays, Friday Skill Pops, Youth Academy pulls, and financial settlements.
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
-          {['ALL', 'MATCHES', 'TRAINING', 'FINANCE'].map((f) => (
+        <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
+          {['ALL', 'DIARY', 'MATCHES', 'TRAINING', 'FINANCE'].map((f) => (
             <button
               key={f}
               onClick={() => setFilterType(f)}
@@ -53,7 +54,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ events }) => {
 
       {/* Calendar Timeline Events List */}
       <div className="space-y-3">
-        {filteredEvents.map((event) => {
+        {filteredEvents.length === 0 ? (
+          <div className="sovereign-card p-10 rounded-2xl border-slate-200 text-center space-y-2">
+            <CalendarDays className="w-8 h-8 text-emerald-600 mx-auto opacity-70" />
+            <h3 className="text-sm font-black text-slate-900">No Calendar or Diary Events Imported Yet</h3>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              Go to <strong>Import Battrick</strong> and paste your <code>diary.asp</code> (Team Diary) or <code>calendar.asp</code> HTML to populate your timeline here.
+            </p>
+          </div>
+        ) : filteredEvents.map((event) => {
           const isMatch = event.type.startsWith('MATCH');
           const isTraining = event.type === 'TRAINING_POP' || event.type === 'YOUTH_DRAFT';
 

@@ -212,7 +212,12 @@ export function parseBattrickDiary(
   input: string,
   clubId: string
 ): { events: CalendarEvent[]; trainingLogs: TrainingLog[] } {
-  const cleanText = input
+  // Isolate <div id="page"> content if full HTML, removing filter <select> dropdown
+  const pageOnly = input.match(/<div\s+id=["']page["'][\s\S]*/i)?.[0] || input;
+  const noSelect = pageOnly.replace(/<select[\s\S]*?<\/select>/gi, '');
+
+  const cleanText = noSelect
+    .replace(/<\/td>\s*<td[^>]*>/gi, ' ')
     .replace(/<\/tr>|<\/div>|<\/li>|<br\s*\/?>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;/g, ' ')
@@ -226,12 +231,13 @@ export function parseBattrickDiary(
 
   lines.forEach((line, idx) => {
     const m = line.match(dateLineRx);
+    if (!m && !/(popped|training|match|won|lost|drawn|sponsor|youth|transfer|promoted|signed|stadium|upgraded|hired|fired|bought|awarded)/i.test(line)) return;
+
     const dateStr = m ? m[1] : new Date().toISOString().split('T')[0];
     const body = m ? m[2].trim() : line;
 
     // Skip navigation/header noise
-    if (/^(home|office|squad|fixtures|finances|ground|nets|diary|calendar|logout|battrick)/i.test(body)) return;
-    if (!m && !/(popped|training|match|won|lost|drawn|sponsor|youth|transfer|promoted|signed|stadium|upgraded)/i.test(body)) return;
+    if (/^(home|office|squad|fixtures|finances|ground|nets|diary|calendar|logout|battrick|currently showing|prabhas patan)/i.test(body)) return;
 
     const lower = body.toLowerCase();
 
@@ -260,7 +266,7 @@ export function parseBattrickDiary(
     if (lower.includes('first class') || lower.includes('fc ')) {
       type = 'MATCH_FC';
       importance = 'HIGH';
-    } else if (lower.includes('one day') || lower.includes('od ')) {
+    } else if (lower.includes('one day') || lower.includes('od ') || lower.includes('cup match')) {
       type = 'MATCH_OD';
       importance = 'HIGH';
     } else if (lower.includes('bt20') || lower.includes('t20')) {
@@ -272,7 +278,7 @@ export function parseBattrickDiary(
     } else if (lower.includes('youth') || lower.includes('academy') || lower.includes('pull')) {
       type = 'YOUTH_DRAFT';
       importance = 'HIGH';
-    } else if (lower.includes('finance') || lower.includes('gate') || lower.includes('wage') || lower.includes('£')) {
+    } else if (lower.includes('finance') || lower.includes('gate') || lower.includes('wage') || lower.includes('awarded') || lower.includes('bought') || lower.includes('expansion') || lower.includes('£')) {
       type = 'FINANCE_UPDATE';
     }
 
@@ -280,9 +286,9 @@ export function parseBattrickDiary(
       id: `diary-${idx}-${dateStr.replace(/[^a-zA-Z0-9]/g, '')}`,
       date: dateStr,
       dayOfWeek: 'Diary',
-      time: '00:00',
+      time: 'Diary Log',
       type,
-      title: body.length > 60 ? body.slice(0, 57) + '...' : body,
+      title: body.length > 68 ? body.slice(0, 65) + '...' : body,
       details: body,
       importance
     });
