@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Player, TrainingLog, NetAllocation } from '../types/database';
 import { Target, Zap, Clock, Sparkles, Award, Activity } from 'lucide-react';
 
@@ -9,35 +9,69 @@ interface TrainingViewProps {
   onUpdateNet?: (netNumber: number, playerId: string, trainingType: string) => void;
 }
 
-// Battrick strictly limits training nets to 4 core disciplines
-export type BattrickTrainingType = 'Batting' | 'Bowling' | 'Keeping' | 'Fielding';
+// Battrick training net disciplines
+export type BattrickTrainingType = 'Batting' | 'Bowling' | 'Keeping' | 'Fielding' | 'Stamina';
 
-export const TrainingView: React.FC<TrainingViewProps> = ({ 
-  logs, 
-  squad 
-}) => {
-  // Global club stamina training slider (Battrick authentic: 0% to 30%, default 10%)
-  const [staminaAllocation, setStaminaAllocation] = useState<number>(10);
+const DEFAULT_NET_TYPES: BattrickTrainingType[] = [
+  'Bowling', 'Batting', 'Fielding', 'Keeping',
+  'Bowling', 'Batting', 'Bowling', 'Bowling',
+  'Batting', 'Fielding'
+];
 
-  // All 10 nets default to unassigned, strictly choosing between Batting, Bowling, Keeping, Fielding
-  const [activeNets, setActiveNets] = useState<NetAllocation[]>(() => {
-    const defaultTypes: BattrickTrainingType[] = [
-      'Bowling', 'Batting', 'Fielding', 'Keeping',
-      'Bowling', 'Batting', 'Bowling', 'Bowling',
-      'Batting', 'Fielding'
-    ];
+const normalizeTrainingType = (raw?: string): BattrickTrainingType => {
+  const s = (raw || '').toLowerCase();
+  if (s.includes('bat')) return 'Batting';
+  if (s.includes('bowl')) return 'Bowling';
+  if (s.includes('keep')) return 'Keeping';
+  if (s.includes('field')) return 'Fielding';
+  if (s.includes('stam') || s.includes('fit')) return 'Stamina';
+  return 'Bowling';
+};
 
-    return Array.from({ length: 10 }, (_, i) => ({
+const buildNetSlots = (importedNets: NetAllocation[] = []): NetAllocation[] => {
+  const byNum = new Map<number, NetAllocation>();
+  importedNets.forEach(n => {
+    if (n.net_number >= 1 && n.net_number <= 10) {
+      byNum.set(n.net_number, {
+        ...n,
+        training_type: normalizeTrainingType(n.training_type),
+        player_id: n.player_id || '',
+        player_name: n.player_name || 'Unassigned'
+      });
+    }
+  });
+
+  return Array.from({ length: 10 }, (_, i) => {
+    const num = i + 1;
+    const existing = byNum.get(num);
+    if (existing) return existing;
+    return {
       club_id: '',
-      net_number: i + 1,
-      training_type: defaultTypes[i],
+      net_number: num,
+      training_type: DEFAULT_NET_TYPES[i],
       player_id: '',
       player_name: 'Unassigned',
       coach_multiplier: 1.00,
       pops_estimated_weeks: null,
       notes: 'Net open and ready for tactical player assignment'
-    }));
+    };
   });
+};
+
+export const TrainingView: React.FC<TrainingViewProps> = ({ 
+  logs, 
+  nets = [],
+  squad 
+}) => {
+  // Global club stamina training slider (Battrick authentic: 0% to 30%, default 10%)
+  const [staminaAllocation, setStaminaAllocation] = useState<number>(10);
+
+  // Sync 10-net matrix from imported/stored nets prop
+  const [activeNets, setActiveNets] = useState<NetAllocation[]>(() => buildNetSlots(nets));
+
+  useEffect(() => {
+    setActiveNets(buildNetSlots(nets));
+  }, [nets]);
 
   const handlePlayerChange = (netNum: number, newPlayerId: string) => {
     setActiveNets(prev => prev.map(n => {
@@ -80,7 +114,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
     }));
   };
 
-  const totalAssignedNets = activeNets.filter(n => n.player_id !== '').length;
+  const totalAssignedNets = activeNets.filter(n => Boolean(n.player_id) || (n.player_name && n.player_name !== 'Unassigned')).length;
 
   return (
     <div className="space-y-6">
@@ -172,8 +206,10 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {activeNets.map((net) => {
-            const isAssigned = net.player_id !== '';
-            const assignedPlayer = isAssigned ? squad.find(s => s.id === net.player_id) : null;
+            const isAssigned = Boolean(net.player_id) || (Boolean(net.player_name) && net.player_name !== 'Unassigned');
+            const assignedPlayer = net.player_id ? squad.find(s => s.id === net.player_id) : null;
+            const isSquadTraining = !net.player_id && net.player_name === 'Squad training';
+            const isUnmatchedImported = Boolean(net.player_id) && !assignedPlayer;
             const isWonderkid = assignedPlayer?.is_wonderkid;
 
             return (
@@ -203,6 +239,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                         <option value="Bowling" className="bg-white text-teal-800">Bowling</option>
                         <option value="Keeping" className="bg-white text-cyan-800">Keeping</option>
                         <option value="Fielding" className="bg-white text-amber-800">Fielding</option>
+                        <option value="Stamina" className="bg-white text-indigo-800">Stamina</option>
                       </select>
                     </div>
                   </div>
@@ -230,11 +267,21 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                   </div>
 
                   <select
-                    value={net.player_id || ''}
-                    onChange={(e) => handlePlayerChange(net.net_number, e.target.value)}
+                    value={isSquadTraining ? '__squad__' : (net.player_id || '')}
+                    onChange={(e) => handlePlayerChange(net.net_number, e.target.value === '__squad__' ? '' : e.target.value)}
                     className="w-full py-1.5 px-2.5 rounded-xl bg-slate-50 border border-slate-300 text-xs font-bold text-slate-900 focus:outline-none focus:border-emerald-500 cursor-pointer shadow-xs"
                   >
                     <option value="">(None - Keep Net Unassigned)</option>
+                    {isSquadTraining && (
+                      <option value="__squad__" className="bg-white text-emerald-800">
+                        Squad training (All Players)
+                      </option>
+                    )}
+                    {isUnmatchedImported && (
+                      <option value={net.player_id || ''} className="bg-white text-slate-900">
+                        {net.player_name} &bull; ID: #{net.player_id}
+                      </option>
+                    )}
                     {squad.map(p => (
                       <option key={p.id} value={p.id} className="bg-white text-slate-900">
                         {p.name} ({p.age}yo) &bull; ID: #{p.id} {p.is_wonderkid ? '⭐' : ''}

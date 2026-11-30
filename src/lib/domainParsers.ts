@@ -417,44 +417,108 @@ export function parseBattrickCalendar(input: string): CalendarEvent[] {
 
 /**
  * Parses Battrick Nets / Training page (nets.asp) into NetAllocations.
+ * Supports real Battrick HTML (`<form name="netsesh">` with `Session N` rows and `<select name="netsN">`)
+ * as well as plain-text `Net #N` / `Session N` formats.
  */
 export function parseBattrickNets(
   input: string,
   clubId: string,
   existingSquad: Player[] = []
 ): NetAllocation[] {
+  const nets: NetAllocation[] = [];
+
+  // 1. Real Battrick nets.asp HTML parser:
+  // <tr><th>Session 1</th><td>Fielding</td><td><select name="nets1">...<option value="6114362" selected="selected">Nilay Mullaji</option>...</select></td></tr>
+  const sessionRowRx = /<tr[^>]*>\s*<th[^>]*>\s*(?:Session|Net)\s*#?\s*(\d{1,2})\s*<\/th>\s*<td[^>]*>\s*([^<]+?)\s*<\/td>\s*<td[^>]*>[\s\S]*?<select[^>]*name=["']?nets\d+["']?[^>]*>([\s\S]*?)<\/select>/gi;
+  let rowMatch: RegExpExecArray | null;
+
+  while ((rowMatch = sessionRowRx.exec(input)) !== null) {
+    const netNum = parseInt(rowMatch[1], 10);
+    if (netNum < 1 || netNum > 10 || nets.some(n => n.net_number === netNum)) continue;
+
+    const rawType = rowMatch[2].replace(/&nbsp;/gi, ' ').replace(/\s+/g, ' ').trim();
+    const trainingType = rawType || 'General Training';
+    const selectHtml = rowMatch[3];
+
+    // Match selected <option> inside <select>
+    const selectedOptRx = /<option\b([^>]*\bselected(?:\s*=\s*["']?selected["']?)?[^>]*)>([\s\S]*?)<\/option>/i;
+    const selM = selectHtml.match(selectedOptRx);
+
+    let playerId: string | null = null;
+    let playerName = 'Unassigned';
+    let notes = `Session ${netNum}: ${trainingType}`;
+
+    if (selM) {
+      const attrs = selM[1];
+      const optLabel = selM[2].replace(/<[^>]+>/g, '').replace(/&nbsp;/gi, ' ').replace(/\s+/g, ' ').trim();
+      const valM = attrs.match(/\bvalue\s*=\s*["']?(-?\d+)["']?/i);
+      const val = valM ? valM[1] : '';
+
+      if (val === '-1' || /squad\s*training/i.test(optLabel)) {
+        playerId = null;
+        playerName = 'Squad training';
+        notes = `Session ${netNum}: Squad training (${trainingType})`;
+      } else if (val === '0' || !optLabel) {
+        playerId = null;
+        playerName = 'Unassigned';
+        notes = `Session ${netNum}: Unassigned (${trainingType})`;
+      } else {
+        const matched = existingSquad.find(p => p.id === val || p.name.toLowerCase() === optLabel.toLowerCase());
+        playerId = matched?.id || val || null;
+        playerName = matched?.name || optLabel;
+        notes = `Session ${netNum}: ${playerName} (${trainingType})`;
+      }
+    }
+
+    nets.push({
+      club_id: clubId,
+      net_number: netNum,
+      training_type: trainingType,
+      player_id: playerId,
+      player_name: playerName,
+      coach_multiplier: 1.0,
+      pops_estimated_weeks: null,
+      notes
+    });
+  }
+
+  if (nets.length > 0) {
+    return nets.sort((a, b) => a.net_number - b.net_number);
+  }
+
+  // 2. Fallback plain-text parser ("Net 1: Player Name - Batting" or "Session 1 Fielding Nilay Mullaji")
   const cleanText = input
+    .replace(/<div\s+id=["']menubarwrapper["'][\s\S]*?(?=<div\s+id=["']page["']|$)/i, '')
+    .replace(/<div\s+id=["']rightmenu["'][\s\S]*?(?=<div\s+id=["']footer["']|<\/body>|$)/i, '')
     .replace(/<\/tr>|<\/div>|<\/li>|<br\s*\/?>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;/g, ' ');
 
   const lines = cleanText.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
-  const nets: NetAllocation[] = [];
-
-  // Look for explicit "Net 1: Player Name - Batting" or "1. Batting - Player Name" patterns
-  const netLineRx = /Net\s*#?(\d{1,2})\s*[:\-|]?\s*(.+)/i;
+  const netLineRx = /(?:Net|Session)\s*#?(\d{1,2})\s*[:\-|]?\s*(.+)/i;
 
   lines.forEach(line => {
     const m = line.match(netLineRx);
     if (!m) return;
-    const netNum = parseInt(m[1]);
+    const netNum = parseInt(m[1], 10);
     if (netNum < 1 || netNum > 10) return;
 
     const rest = m[2].trim();
     const isUnassigned = /unassigned|none|empty/i.test(rest);
+    const isSquadTraining = /squad\s*training/i.test(rest);
 
     const skillM = rest.match(/(Batting|Bowling|Wicket\s*Keeping|Keeping|Fielding|Stamina|Fitness|Concentration|Consistency)/i);
     const trainingType = skillM ? skillM[1] : 'General Training';
 
     let matchedPlayer: Player | undefined;
-    if (!isUnassigned) {
+    if (!isUnassigned && !isSquadTraining) {
       matchedPlayer = existingSquad.find(p =>
         rest.toLowerCase().includes(p.name.toLowerCase()) ||
         (p.id && rest.includes(p.id))
       );
     }
 
-    const playerNameGuess = matchedPlayer?.name || (isUnassigned ? 'Unassigned' : rest.split(/[-|(:]/)[0].trim() || 'Assigned Player');
+    const playerNameGuess = matchedPlayer?.name || (isSquadTraining ? 'Squad training' : isUnassigned ? 'Unassigned' : rest.split(/[-|(:]/)[0].trim() || 'Assigned Player');
 
     if (!nets.some(n => n.net_number === netNum)) {
       nets.push({
@@ -491,7 +555,7 @@ export function parseBattrickNets(
     }
   }
 
-  // Ensure at least standard 5-10 slots if page was detected as nets.asp with unassigned status
+  // Ensure at least standard 5 slots if page was detected as nets.asp with unassigned status
   if (nets.length === 0) {
     for (let i = 1; i <= 5; i++) {
       nets.push({

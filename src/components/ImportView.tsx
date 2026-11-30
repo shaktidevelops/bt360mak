@@ -762,6 +762,14 @@ export const ImportView: React.FC<ImportViewProps> = ({
     }
   };
 
+  // Shared helper: strip Battrick top navbar (#menubarwrapper), right sidebar (#rightmenu), and footer (#footer)
+  // so navigation links like squad.asp / office.asp / finances.asp / fixtures.asp never cause false domain detection.
+  const stripBattrickChrome = (html: string): string =>
+    html
+      .replace(/<div\s+id=["']menubarwrapper["'][\s\S]*?(?=<div\s+id=["']page["']|$)/i, '')
+      .replace(/<div\s+id=["']rightmenu["'][\s\S]*?(?=<div\s+id=["']footer["']|<\/body>|$)/i, '')
+      .replace(/<div\s+id=["']footer["'][\s\S]*$/i, '');
+
   // BULK MULTI-FILE ASYNC INGESTION ENGINE
   const handleProcessBulkFiles = async () => {
     if (selectedFiles.length === 0) {
@@ -799,6 +807,8 @@ export const ImportView: React.FC<ImportViewProps> = ({
       let updatedClubUpdates: Partial<Club> = {};
       let updatedFinances: FinancialRecord[] = [];
       let updatedStadiumTiers: StadiumTier[] = [];
+      let updatedNets: NetAllocation[] = [];
+      let updatedCalendarEvents: CalendarEvent[] = [];
       const resultsLog: Array<{
         fileName: string;
         type: string;
@@ -840,9 +850,298 @@ export const ImportView: React.FC<ImportViewProps> = ({
             continue;
           }
 
-          // A. SQUAD ROSTER DOMAIN (squad.asp / playerdetails.asp)
-          if (content.includes('playerdetails.asp') || content.includes('class="player"') || content.includes('class="player_') || (content.includes('Batting') && content.includes('BTI'))) {
-            const extracted = extractPlayersFromHtml(content, club.id);
+          const bodyContent = stripBattrickChrome(content);
+
+          // A1. MATCH SCORECARD DOMAIN (explicit check first so playerdetails.asp links inside scorecards never trigger Squad)
+          const isScorecard =
+            content.includes('<body id="matchinfo"') ||
+            content.includes('<body id="matchinfofc"') ||
+            bodyContent.includes('class="scorecard"') ||
+            bodyContent.includes('First Innings of:') ||
+            bodyContent.includes('Fall of wickets') ||
+            bodyContent.includes("Reporter's Summary") ||
+            bodyContent.includes('matchinfofc.asp') ||
+            bodyContent.includes('matchinfo.asp') ||
+            bodyContent.includes('matchcommsfc.asp');
+
+          if (isScorecard) {
+            const scorecard = parseBattrickScorecard(content, undefined, club.id);
+            if (scorecard && (scorecard.battingPerformances.length > 0 || scorecard.bowlingPerformances.length > 0)) {
+              const newMatch: MatchRecord = {
+                id: scorecard.matchId,
+                club_id: club.id,
+                match_date: scorecard.matchDate,
+                match_type: scorecard.format,
+                opponent_club: scorecard.opponent,
+                venue: scorecard.venue,
+                pitch_type: scorecard.pitchType,
+                result: scorecard.result,
+                status: 'completed',
+                scoreSummary: scorecard.somnathRuns ? `Somnath ${scorecard.somnathRuns} runs` : undefined,
+                topPerformer: scorecard.battingPerformances[0]?.playerName
+                  ? `${scorecard.battingPerformances[0].playerName} (${scorecard.battingPerformances[0].runs} runs)`
+                  : undefined,
+                scorecardData: scorecard
+              };
+
+              matchesMap.set(newMatch.id, newMatch);
+              if (scorecard.format === 'First Class') fcCountAdded++;
+              else if (scorecard.format === 'One Day') odCountAdded++;
+              else t20CountAdded++;
+
+              resultsLog.push({
+                fileName: file.name,
+                type: 'Scorecard',
+                title: `${scorecard.format} vs ${scorecard.opponent}`,
+                status: 'success',
+                date: scorecard.rawMatchDate || scorecard.matchDate,
+                matchId: scorecard.matchId,
+                details: `${scorecard.result || 'Completed'} • ${scorecard.venue}`
+              });
+              continue;
+            }
+          }
+
+          // A2. PAVILION & CLUB OFFICE DOMAIN (<body id="office">, <title>Battrick - Pavilion</title>)
+          if (
+            content.includes('<body id="office"') ||
+            content.includes('<title>Battrick - Pavilion</title>') ||
+            content.includes('id="officeInfo"') ||
+            content.includes('&#187; Pavilion')
+          ) {
+            const pavilionData = parseBattrickPavilion(content, club.id);
+            if (pavilionData && Object.keys(pavilionData.clubUpdates).length > 0) {
+              updatedClubUpdates = { ...updatedClubUpdates, ...pavilionData.clubUpdates };
+              if (pavilionData.stadiumTiers && pavilionData.stadiumTiers.length > 0) {
+                updatedStadiumTiers = pavilionData.stadiumTiers;
+              }
+              resultsLog.push({
+                fileName: file.name,
+                type: 'Pavilion',
+                title: `${pavilionData.clubUpdates.name || club.name} Intel`,
+                status: 'success',
+                details: `Manager: ${pavilionData.clubUpdates.manager || 'Updated'} • Stadium: ${pavilionData.clubUpdates.stadium_name || 'Updated'} (${(pavilionData.clubUpdates.stadium_capacity || 0).toLocaleString()} cap) • ITS: ${pavilionData.clubUpdates.its_points ?? 0}`
+              });
+              continue;
+            }
+          }
+
+          // A3. NETS & TRAINING DOMAIN (<body id="nets">, <title>Battrick - Nets</title>)
+          if (
+            content.includes('<body id="nets"') ||
+            content.includes('<title>Battrick - Nets</title>') ||
+            content.includes('id="trainingsessions"') ||
+            bodyContent.includes('Training Sessions')
+          ) {
+            const netAllocations = parseBattrickNets(bodyContent, club.id, activeSquad);
+            if (netAllocations.length > 0) {
+              updatedNets = netAllocations;
+              resultsLog.push({
+                fileName: file.name,
+                type: 'Nets',
+                title: `Training Matrix (${netAllocations.length} Sessions)`,
+                status: 'success',
+                details: netAllocations.map(n => `#${n.net_number}: ${n.player_name} (${n.training_type})`).slice(0, 3).join(' • ')
+              });
+              continue;
+            }
+          }
+
+          // A4. TEAM DIARY DOMAIN (<body id="diary">, <title>Battrick - Team Diary</title>)
+          if (
+            content.includes('<body id="diary"') ||
+            content.includes('<title>Battrick - Team Diary</title>') ||
+            content.includes('&#187; Diary</div>')
+          ) {
+            const { events, trainingLogs } = parseBattrickDiary(bodyContent, club.id);
+            if (events.length > 0 || trainingLogs.length > 0) {
+              updatedCalendarEvents = [...updatedCalendarEvents, ...events];
+              resultsLog.push({
+                fileName: file.name,
+                type: 'Diary',
+                title: `Team Diary (${events.length} Events)`,
+                status: 'success',
+                details: `Extracted ${events.length} diary entries and ${trainingLogs.length} training pops.`
+              });
+              continue;
+            }
+          }
+
+          // A5. BATTRICK CALENDAR DOMAIN (<body id="calendar">, <title>Battrick - Battrick Calendar</title>)
+          if (
+            content.includes('<body id="calendar"') ||
+            content.includes('<title>Battrick - Battrick Calendar</title>') ||
+            content.includes('id="battrickcalendar"')
+          ) {
+            const calEvents = parseBattrickCalendar(bodyContent);
+            if (calEvents.length > 0) {
+              updatedCalendarEvents = [...updatedCalendarEvents, ...calEvents];
+              resultsLog.push({
+                fileName: file.name,
+                type: 'Calendar',
+                title: `Season Calendar (${calEvents.length} Days)`,
+                status: 'success',
+                details: `Extracted ${calEvents.length} scheduled fixtures & Battrick events.`
+              });
+              continue;
+            }
+          }
+
+          // A6. FINANCES DOMAIN (<body id="finances">, <title>Battrick - Finances</title>)
+          if (
+            content.includes('<body id="finances"') ||
+            content.includes('<title>Battrick - Finances</title>') ||
+            bodyContent.includes('Account Summary') ||
+            bodyContent.includes('Current Balance') ||
+            bodyContent.includes('Paid Out')
+          ) {
+            const { finances: parsedFinances, bankBalance } = parseBattrickFinances(bodyContent, club.id);
+            updatedFinances = parsedFinances;
+            if (bankBalance !== undefined) {
+              updatedClubUpdates = { ...updatedClubUpdates, bank_balance: bankBalance };
+            }
+            resultsLog.push({
+              fileName: file.name,
+              type: 'Finances',
+              title: 'Club Treasury & Ledger',
+              status: 'success',
+              details: bankBalance !== undefined ? `Current Balance: £${bankBalance.toLocaleString()}` : 'Parsed weekly finances.'
+            });
+            continue;
+          }
+
+          // A7. GROUND & STADIUM DOMAIN (<body id="ground">, <title>Battrick - Ground</title>)
+          if (
+            content.includes('<body id="ground"') ||
+            content.includes('<title>Battrick - Ground</title>') ||
+            bodyContent.includes('Standing Room') ||
+            bodyContent.includes('Groundsman') ||
+            bodyContent.includes('Uncovered Seats')
+          ) {
+            const capM = bodyContent.match(/Capacity[:\s]*([0-9,]+)/i);
+            const cap = capM ? parseInt(capM[1].replace(/,/g, '')) : (club.stadium_capacity || 10000);
+
+            const stadiumNameM = bodyContent.match(/([A-Za-z0-9\s'.-]+(?:Oval|Ground|Stadium|Arena|Park|Field|Gardens|Colosseum))/i);
+            const parsedStadiumName = stadiumNameM ? stadiumNameM[1].trim() : (club.stadium_name !== 'Unassigned Ground' ? club.stadium_name : 'Club Arena');
+
+            const standingM = bodyContent.match(/Standing Room[:\s]*([0-9,]+)/i);
+            const uncoveredM = bodyContent.match(/Uncovered Seats[:\s]*([0-9,]+)/i);
+            const coveredM = bodyContent.match(/Covered Seats[:\s]*([0-9,]+)/i);
+            const membersM = bodyContent.match(/Members Seats[:\s]*([0-9,]+)/i);
+
+            const sSeats = standingM ? parseInt(standingM[1].replace(/,/g, '')) : Math.round(cap * 0.5275);
+            const uSeats = uncoveredM ? parseInt(uncoveredM[1].replace(/,/g, '')) : Math.round(cap * 0.3270);
+            const cSeats = coveredM ? parseInt(coveredM[1].replace(/,/g, '')) : Math.round(cap * 0.1100);
+            const mSeats = membersM ? parseInt(membersM[1].replace(/,/g, '')) : Math.round(cap * 0.0355);
+
+            updatedStadiumTiers = [
+              { id: 'st-1', club_id: club.id, tier_name: 'Standing Room', current_seats: sSeats, optimal_ratio: 0.5275, recommended_seats: Math.round(cap * 0.60), ticket_price: 5.00, expansion_cost_per_seat: 35.00 },
+              { id: 'st-2', club_id: club.id, tier_name: 'Uncovered Seats', current_seats: uSeats, optimal_ratio: 0.3270, recommended_seats: Math.round(cap * 0.25), ticket_price: 8.00, expansion_cost_per_seat: 48.00 },
+              { id: 'st-3', club_id: club.id, tier_name: 'Covered Seats', current_seats: cSeats, optimal_ratio: 0.1100, recommended_seats: Math.round(cap * 0.10), ticket_price: 14.00, expansion_cost_per_seat: 72.00 },
+              { id: 'st-4', club_id: club.id, tier_name: 'Members Seats', current_seats: mSeats, optimal_ratio: 0.0355, recommended_seats: Math.round(cap * 0.05), ticket_price: 25.00, expansion_cost_per_seat: 120.00 }
+            ];
+            updatedClubUpdates = { ...updatedClubUpdates, stadium_capacity: cap, stadium_name: parsedStadiumName };
+            resultsLog.push({
+              fileName: file.name,
+              type: 'Ground',
+              title: `${parsedStadiumName} Seating Structure`,
+              status: 'success',
+              details: `Capacity: ${cap.toLocaleString()} seats across 4 tiers.`
+            });
+            continue;
+          }
+
+          // A8. MULTI-FIXTURES DOMAIN (<body id="fixtures">, fixtures.asp)
+          if (
+            content.includes('<body id="fixtures"') ||
+            content.includes('<body id="fixturearchive"') ||
+            bodyContent.includes('fixtures.asp') ||
+            (bodyContent.includes('Previous Matches') && bodyContent.includes('matchID='))
+          ) {
+            const fixturesList = parseBattrickFixtures(bodyContent, club.id);
+            if (fixturesList.length > 0) {
+              fixturesList.forEach(m => matchesMap.set(m.id, m));
+              resultsLog.push({
+                fileName: file.name,
+                type: 'Fixtures',
+                title: `Schedule: ${fixturesList.length} Matches`,
+                status: 'success',
+                details: `Extracted fixtures list with authentic dates & IDs.`
+              });
+              continue;
+            }
+          }
+
+          // A9. PLAYER DETAILS DOMAIN (<body id="playerdetails">)
+          if (
+            content.includes('<body id="playerdetails"') ||
+            content.includes('id="playerdetails"') ||
+            content.includes('&#187; Details</title>')
+          ) {
+            const singleP = parseBattrickPlayerDetails(bodyContent, club.id, activeSquad);
+            if (singleP && singleP.name) {
+              const pName = singleP.name;
+              const pId = singleP.id || String(Date.now());
+              const idx = activeSquad.findIndex(p => p.id === pId || p.name.toLowerCase() === pName.toLowerCase());
+              if (idx >= 0) {
+                activeSquad[idx] = { ...activeSquad[idx], ...singleP };
+              } else {
+                activeSquad.push({
+                  id: pId,
+                  club_id: club.id,
+                  name: pName,
+                  age: singleP.age || 21,
+                  wage: singleP.wage || 540,
+                  batting_hand: singleP.batting_hand || 'RHB',
+                  bowling_type: singleP.bowling_type || 'Right-arm Medium',
+                  batting: singleP.batting || 'competent',
+                  bowling: singleP.bowling || 'feeble',
+                  keeping: singleP.keeping || 'abysmal',
+                  fielding: singleP.fielding || 'competent',
+                  consistency: singleP.consistency || 'competent',
+                  concentration: singleP.concentration || 'competent',
+                  stamina: singleP.stamina || 'competent',
+                  form: singleP.form || 'superb',
+                  fatigue: singleP.fatigue || 'sublime',
+                  leadership: singleP.leadership || 'competent',
+                  experience: singleP.experience || 'feeble',
+                  bti: singleP.bti || 6500,
+                  subskill: singleP.subskill || 0,
+                  active_net: 'Unassigned',
+                  market_value: singleP.market_value || 450000,
+                  tactical_role: singleP.tactical_role || (singleP.age && singleP.age <= 18 ? 'Wonderkid Trainee' : 'Senior Player'),
+                  is_wonderkid: singleP.is_wonderkid || (singleP.age ? singleP.age <= 18 : false),
+                  uniqueRecords: singleP.uniqueRecords || ['Official Registered Squad Member'],
+                  statsFC: singleP.statsFC || { ...EMPTY_STATS },
+                  statsOD: singleP.statsOD || { ...EMPTY_STATS },
+                  statsT20: singleP.statsT20 || { ...EMPTY_STATS },
+                  statsU19: singleP.statsU19 || { ...EMPTY_STATS },
+                  statsNational: singleP.statsNational || { ...EMPTY_STATS },
+                  statsFriendly: singleP.statsFriendly || { ...EMPTY_STATS }
+                });
+              }
+              resultsLog.push({
+                fileName: file.name,
+                type: 'Player Details',
+                title: `${pName} (#${pId})`,
+                status: 'success',
+                details: `Updated 11 skills & career statistics.`
+              });
+              continue;
+            }
+          }
+
+          // A10. SQUAD ROSTER DOMAIN (<body id="squad">, <title>Battrick - Squad</title>, class="player")
+          const isSquadFile =
+            content.includes('<body id="squad"') ||
+            content.includes('<title>Battrick - Squad</title>') ||
+            bodyContent.includes('class="player"') ||
+            bodyContent.includes('class="player_age"') ||
+            bodyContent.includes('class="player_wage"') ||
+            (bodyContent.includes('playerdetails.asp') && bodyContent.includes('Batting') && bodyContent.includes('Bowling'));
+
+          if (isSquadFile) {
+            const extracted = extractPlayersFromHtml(bodyContent, club.id);
             if (extracted.length > 0) {
               const formatted: Player[] = extracted.map((p, idx) => ({
                 id: p.id || String(6099450 + idx),
@@ -898,146 +1197,13 @@ export const ImportView: React.FC<ImportViewProps> = ({
             }
           }
 
-          // B. PAVILION & CLUB OFFICE DOMAIN (default.asp / office.asp / club.asp)
-          const pavilionData = parseBattrickPavilion(content, club.id);
-          if (pavilionData && Object.keys(pavilionData.clubUpdates).length > 0) {
-            updatedClubUpdates = { ...updatedClubUpdates, ...pavilionData.clubUpdates };
-            if (pavilionData.stadiumTiers && pavilionData.stadiumTiers.length > 0) {
-              updatedStadiumTiers = pavilionData.stadiumTiers;
-            }
-            resultsLog.push({
-              fileName: file.name,
-              type: 'Pavilion',
-              title: `${pavilionData.clubUpdates.name || club.name} Intel`,
-              status: 'success',
-              details: `Manager: ${pavilionData.clubUpdates.manager || 'Updated'} • Stadium: ${pavilionData.clubUpdates.stadium_name || 'Updated'} (${(pavilionData.clubUpdates.stadium_capacity || 0).toLocaleString()} cap) • ITS: ${pavilionData.clubUpdates.its_points ?? 0}`
-            });
-            continue;
-          }
-
-          // C. MULTI-FIXTURES DOMAIN (fixtures.asp)
-          if (content.includes('fixtures.asp') || (content.includes('Previous Matches') && content.includes('matchID='))) {
-            const fixturesList = parseBattrickFixtures(content, club.id);
-            if (fixturesList.length > 0) {
-              fixturesList.forEach(m => matchesMap.set(m.id, m));
-              resultsLog.push({
-                fileName: file.name,
-                type: 'Fixtures',
-                title: `Schedule: ${fixturesList.length} Matches`,
-                status: 'success',
-                details: `Extracted fixtures list with authentic dates & IDs.`
-              });
-              continue;
-            }
-          }
-
-          // D. MATCH SCORECARD DOMAIN (matchinfofc.asp / matchinfo.asp / scorecards) - STRICT RECOGNITION ONLY
-          const isScorecard = (content.includes('matchinfofc.asp') || 
-                              content.includes('matchinfo.asp') || 
-                              content.includes('matchcommsfc.asp') ||
-                              content.includes('Fall of wickets') || 
-                              content.includes("Reporter's Summary") ||
-                              (content.includes('First Innings of:') && content.includes('Second Innings of:')));
-
-          if (isScorecard) {
-            const scorecard = parseBattrickScorecard(content);
-            if (scorecard && (scorecard.battingPerformances.length > 0 || scorecard.bowlingPerformances.length > 0)) {
-              const newMatch: MatchRecord = {
-                id: scorecard.matchId,
-                club_id: club.id,
-                match_date: scorecard.matchDate,
-                match_type: scorecard.format,
-                opponent_club: scorecard.opponent,
-                venue: scorecard.venue,
-                pitch_type: scorecard.pitchType,
-                result: scorecard.result,
-                status: 'completed',
-                scoreSummary: scorecard.somnathRuns ? `Somnath ${scorecard.somnathRuns} runs` : undefined,
-                topPerformer: scorecard.battingPerformances[0]?.playerName 
-                  ? `${scorecard.battingPerformances[0].playerName} (${scorecard.battingPerformances[0].runs} runs)` 
-                  : undefined,
-                scorecardData: scorecard
-              };
-
-              matchesMap.set(newMatch.id, newMatch);
-
-              if (scorecard.format === 'First Class') fcCountAdded++;
-              else if (scorecard.format === 'One Day') odCountAdded++;
-              else t20CountAdded++;
-
-              resultsLog.push({
-                fileName: file.name,
-                type: 'Scorecard',
-                title: `${scorecard.format} vs ${scorecard.opponent}`,
-                status: 'success',
-                date: scorecard.rawMatchDate || scorecard.matchDate,
-                matchId: scorecard.matchId,
-                details: `${scorecard.result || 'Completed'} • ${scorecard.venue}`
-              });
-              continue;
-            }
-          }
-
-          // D. GROUND & STADIUM DOMAIN (ground.asp)
-          if (content.includes('Standing Room') || content.includes('Groundsman') || content.includes('Uncovered Seats')) {
-            const capM = content.match(/Capacity[:\s]*([0-9,]+)/i);
-            const cap = capM ? parseInt(capM[1].replace(/,/g, '')) : (club.stadium_capacity || 10000);
-
-            const stadiumNameM = content.match(/([A-Za-z0-9\s'.-]+(?:Oval|Ground|Stadium|Arena|Park|Field|Gardens|Colosseum))/i);
-            const parsedStadiumName = stadiumNameM ? stadiumNameM[1].trim() : (club.stadium_name !== 'Unassigned Ground' ? club.stadium_name : 'Club Arena');
-
-            const standingM = content.match(/Standing Room[:\s]*([0-9,]+)/i);
-            const uncoveredM = content.match(/Uncovered Seats[:\s]*([0-9,]+)/i);
-            const coveredM = content.match(/Covered Seats[:\s]*([0-9,]+)/i);
-            const membersM = content.match(/Members Seats[:\s]*([0-9,]+)/i);
-
-            const sSeats = standingM ? parseInt(standingM[1].replace(/,/g, '')) : Math.round(cap * 0.5275);
-            const uSeats = uncoveredM ? parseInt(uncoveredM[1].replace(/,/g, '')) : Math.round(cap * 0.3270);
-            const cSeats = coveredM ? parseInt(coveredM[1].replace(/,/g, '')) : Math.round(cap * 0.1100);
-            const mSeats = membersM ? parseInt(membersM[1].replace(/,/g, '')) : Math.round(cap * 0.0355);
-
-            updatedStadiumTiers = [
-              { id: 'st-1', club_id: club.id, tier_name: 'Standing Room', current_seats: sSeats, optimal_ratio: 0.5275, recommended_seats: Math.round(cap * 0.60), ticket_price: 5.00, expansion_cost_per_seat: 35.00 },
-              { id: 'st-2', club_id: club.id, tier_name: 'Uncovered Seats', current_seats: uSeats, optimal_ratio: 0.3270, recommended_seats: Math.round(cap * 0.25), ticket_price: 8.00, expansion_cost_per_seat: 48.00 },
-              { id: 'st-3', club_id: club.id, tier_name: 'Covered Seats', current_seats: cSeats, optimal_ratio: 0.1100, recommended_seats: Math.round(cap * 0.10), ticket_price: 14.00, expansion_cost_per_seat: 72.00 },
-              { id: 'st-4', club_id: club.id, tier_name: 'Members Seats', current_seats: mSeats, optimal_ratio: 0.0355, recommended_seats: Math.round(cap * 0.05), ticket_price: 25.00, expansion_cost_per_seat: 120.00 }
-            ];
-            updatedClubUpdates = { ...updatedClubUpdates, stadium_capacity: cap, stadium_name: parsedStadiumName };
-            resultsLog.push({
-              fileName: file.name,
-              type: 'Ground',
-              title: `${parsedStadiumName} Seating Structure`,
-              status: 'success',
-              details: `Capacity: ${cap.toLocaleString()} seats across 4 tiers.`
-            });
-            continue;
-          }
-
-          // E. FINANCES DOMAIN (finances.asp)
-          if (content.includes('Account Summary') || content.includes('Current Balance') || content.includes('Paid Out')) {
-            const balM = content.match(/Current Balance[:\s]*([0-9,]+)/i);
-            const balance = balM ? parseInt(balM[1].replace(/,/g, '')) : 1325820;
-            updatedFinances = [
-              { id: 'fin-1', club_id: club.id, week_number: 1, record_date: '2026-11-19', gate_receipts: 5247, sponsors: 22823, merchandise: 0, prize_money: 33114, total_inflow: 61184, player_wages: 7034, staff_wages: 12250, stadium_upkeep: 14702, youth_academy: 0, total_outflow: 33986, net_weekly_pnl: 27198, cumulative_bank_balance: balance, category: 'Season 69 Closing Week' }
-            ];
-            updatedClubUpdates = { ...updatedClubUpdates, bank_balance: balance };
-            resultsLog.push({
-              fileName: file.name,
-              type: 'Finances',
-              title: 'Club Treasury & Ledger',
-              status: 'success',
-              details: `Current Balance: £${balance.toLocaleString()}`
-            });
-            continue;
-          }
-
           // Skipped or unrecognized
           resultsLog.push({
             fileName: file.name,
             type: 'Unrecognized',
             title: 'Unrecognized Content',
             status: 'skipped',
-            details: 'Could not detect valid scorecard, squad, ground, or finances patterns.'
+            details: 'Could not detect valid scorecard, squad, nets, diary, calendar, ground, or finances patterns.'
           });
 
         } catch (fErr: any) {
@@ -1068,6 +1234,13 @@ export const ImportView: React.FC<ImportViewProps> = ({
       if (updatedFinances.length > 0 && onImportFinances) {
         onImportFinances(updatedFinances);
         localStorage.setItem('bt360_finances', JSON.stringify(updatedFinances));
+      }
+      if (updatedNets.length > 0 && onImportNets) {
+        onImportNets(updatedNets);
+        localStorage.setItem('bt360_nets', JSON.stringify(updatedNets));
+      }
+      if (updatedCalendarEvents.length > 0 && onImportCalendar) {
+        onImportCalendar(updatedCalendarEvents);
       }
       if (Object.keys(updatedClubUpdates).length > 0) {
         const mergedClub = { ...club, ...updatedClubUpdates };
@@ -1139,8 +1312,9 @@ export const ImportView: React.FC<ImportViewProps> = ({
     const currentFmt = overrideFormat !== undefined ? overrideFormat : formatOverride;
     const formatArg = currentFmt === 'auto' ? undefined : currentFmt;
 
-    // Strip Battrick top navbar (#menubarwrapper) so navbar links (squad.asp, finances.asp, etc.) never cause false detection!
-    const bodyInput = input.replace(/<div\s+id=["']menubarwrapper["'][\s\S]*?(?=<div\s+id=["']page["']|$)/i, '');
+    // Strip Battrick top navbar (#menubarwrapper), right sidebar (#rightmenu), and footer (#footer)
+    // so navigation links (squad.asp, office.asp, finances.asp, etc.) never cause false detection!
+    const bodyInput = stripBattrickChrome(input);
 
     // 0A. EXPLICIT MATCH SCORECARD CHECK FIRST (<body id="matchinfo">, class="scorecard", First Innings of:)
     // Must run BEFORE playerdetails/squad because scorecards contain playerdetails.asp links for every player!
@@ -1229,6 +1403,82 @@ export const ImportView: React.FC<ImportViewProps> = ({
       }
     }
 
+    // 0E. EXPLICIT NETS & TRAINING CHECK (<body id="nets">, <title>Battrick - Nets</title>, id="trainingsessions")
+    // Must run BEFORE Player Details / Squad because #rightmenu / Last Training Session contains playerdetails.asp & squad.asp links!
+    if (
+      input.includes('<body id="nets"') ||
+      input.includes('<title>Battrick - Nets</title>') ||
+      input.includes('id="trainingsessions"') ||
+      bodyInput.includes('Training Sessions') ||
+      bodyInput.includes('name="netsesh"')
+    ) {
+      const netAllocations = parseBattrickNets(bodyInput, club.id, squad);
+      setParseResult({
+        type: 'nets',
+        count: netAllocations.length,
+        title: `Battrick Nets Matrix Detected (${netAllocations.length} Net Slots)`,
+        nets: netAllocations
+      });
+      return;
+    }
+
+    // 0F. EXPLICIT FINANCES CHECK (<body id="finances">, <title>Battrick - Finances</title>)
+    if (input.includes('<body id="finances"') || input.includes('<title>Battrick - Finances</title>')) {
+      const { finances: parsedFinances, bankBalance } = parseBattrickFinances(bodyInput, club.id);
+      setParseResult({
+        type: 'finances',
+        count: parsedFinances.length,
+        title: `Battrick Finances Detected${bankBalance ? ` (Balance: £${bankBalance.toLocaleString()})` : ''}`,
+        finances: parsedFinances,
+        clubUpdates: bankBalance !== undefined ? { bank_balance: bankBalance } : undefined
+      });
+      return;
+    }
+
+    // 0G. EXPLICIT GROUND & STADIUM CHECK (<body id="ground">, <title>Battrick - Ground</title>)
+    if (input.includes('<body id="ground"') || input.includes('<title>Battrick - Ground</title>')) {
+      const capM = bodyInput.match(/Capacity[:\s]*([0-9,]+)/i);
+      const cap = capM ? parseInt(capM[1].replace(/,/g, '')) : (club.stadium_capacity || 10000);
+      const stadiumNameM = bodyInput.match(/([A-Za-z0-9\s'.-]+(?:Oval|Ground|Stadium|Arena|Park|Field|Gardens|Colosseum))/i);
+      const parsedStadiumName = stadiumNameM ? stadiumNameM[1].trim() : (club.stadium_name !== 'Unassigned Ground' ? club.stadium_name : 'Club Arena');
+      const standingM = bodyInput.match(/Standing Room[:\s]*([0-9,]+)/i);
+      const uncoveredM = bodyInput.match(/Uncovered Seats[:\s]*([0-9,]+)/i);
+      const coveredM = bodyInput.match(/Covered Seats[:\s]*([0-9,]+)/i);
+      const membersM = bodyInput.match(/Members Seats[:\s]*([0-9,]+)/i);
+      const sSeats = standingM ? parseInt(standingM[1].replace(/,/g, '')) : Math.round(cap * 0.5275);
+      const uSeats = uncoveredM ? parseInt(uncoveredM[1].replace(/,/g, '')) : Math.round(cap * 0.3270);
+      const cSeats = coveredM ? parseInt(coveredM[1].replace(/,/g, '')) : Math.round(cap * 0.1100);
+      const mSeats = membersM ? parseInt(membersM[1].replace(/,/g, '')) : Math.round(cap * 0.0355);
+      const tiers: StadiumTier[] = [
+        { id: 'st-1', club_id: club.id, tier_name: 'Standing Room', current_seats: sSeats, optimal_ratio: 0.5275, recommended_seats: Math.round(cap * 0.60), ticket_price: 5.00, expansion_cost_per_seat: 35.00 },
+        { id: 'st-2', club_id: club.id, tier_name: 'Uncovered Seats', current_seats: uSeats, optimal_ratio: 0.3270, recommended_seats: Math.round(cap * 0.25), ticket_price: 8.00, expansion_cost_per_seat: 48.00 },
+        { id: 'st-3', club_id: club.id, tier_name: 'Covered Seats', current_seats: cSeats, optimal_ratio: 0.1100, recommended_seats: Math.round(cap * 0.10), ticket_price: 14.00, expansion_cost_per_seat: 72.00 },
+        { id: 'st-4', club_id: club.id, tier_name: 'Members Seats', current_seats: mSeats, optimal_ratio: 0.0355, recommended_seats: Math.round(cap * 0.05), ticket_price: 25.00, expansion_cost_per_seat: 120.00 }
+      ];
+      setParseResult({
+        type: 'ground',
+        count: tiers.length,
+        title: `${parsedStadiumName} Architecture Detected`,
+        stadiumTiers: tiers,
+        clubUpdates: { stadium_capacity: cap, stadium_name: parsedStadiumName }
+      });
+      return;
+    }
+
+    // 0H. EXPLICIT FIXTURES CHECK (<body id="fixtures">, <body id="fixturearchive">)
+    if (input.includes('<body id="fixtures"') || input.includes('<body id="fixturearchive"')) {
+      const fixturesList = parseBattrickFixtures(bodyInput, club.id);
+      if (fixturesList.length > 0) {
+        setParseResult({
+          type: 'fixtures',
+          count: fixturesList.length,
+          title: `Battrick Schedule Detected: ${fixturesList.length} Authenticated Matches`,
+          matches: fixturesList
+        });
+        return;
+      }
+    }
+
     // 1. PLAYER DETAILS DOMAIN (playerdetails.asp) OR SQUAD ROSTER (squad.asp) — using stripped bodyInput!
     const isSinglePlayerPage = input.includes('<body id="playerdetails"') ||
                                input.includes('id="playerdetails"') ||
@@ -1246,10 +1496,10 @@ export const ImportView: React.FC<ImportViewProps> = ({
       }
     }
 
-    const hasSquadMarkers = input.includes('<title>Battrick - Squad</title>') ||
-                            bodyInput.includes('squad.asp') ||
-                            bodyInput.includes('player_age') ||
-                            bodyInput.includes('player_wage') ||
+    const hasSquadMarkers = input.includes('<body id="squad"') ||
+                            input.includes('<title>Battrick - Squad</title>') ||
+                            bodyInput.includes('class="player_age"') ||
+                            bodyInput.includes('class="player_wage"') ||
                             bodyInput.includes('class="player"') ||
                             (bodyInput.includes('Batting') && bodyInput.includes('Bowling') && (bodyInput.includes('BTI') || bodyInput.includes('BTR') || bodyInput.includes('Wage')));
 
