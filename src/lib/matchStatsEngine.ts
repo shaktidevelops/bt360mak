@@ -407,6 +407,7 @@ export function parseBattrickPavilion(input: string, fallbackClubId: string = ''
   // Strip Battrick top navbar (#menubarwrapper) so navbar links never interfere
   const strippedHtml = input.replace(/<div\s+id=["']menubarwrapper["'][\s\S]*?(?=<div\s+id=["']page["']|$)/i, '');
   const textBody = strippedHtml
+    .replace(/:\s*<\/th>\s*<td[^>]*>/gi, ': ')
     .replace(/<\/th>\s*<td[^>]*>/gi, ': ')
     .replace(/<\/tr>|<\/div>|<\/li>|<br\s*\/?>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')
