@@ -48,11 +48,6 @@ export function App() {
       const saved = localStorage.getItem('bt360_club');
       if (saved) {
         const parsed = JSON.parse(saved);
-        // If legacy demo club (Somnath Super Devs or 13108) is found in localStorage, wipe to clean slate
-        if (parsed.name === 'Somnath Super Devs' || parsed.id === '13108') {
-          localStorage.removeItem('bt360_club');
-          return fallbackClub;
-        }
         if (parsed.fan_mood) parsed.fan_mood = String(parsed.fan_mood).replace(/[^\x20-\x7E]/g, '').trim();
         if (parsed.sponsor_confidence) parsed.sponsor_confidence = String(parsed.sponsor_confidence).replace(/[^\x20-\x7E]/g, '').trim();
         if (parsed.morale) parsed.morale = String(parsed.morale).replace(/[^\x20-\x7E]/g, '').trim();
@@ -69,10 +64,13 @@ export function App() {
       const saved = localStorage.getItem('bt360_squad');
       if (saved) {
         const parsed = JSON.parse(saved);
-        // If parsed contains legacy dummy players (e.g. Bhadraksh Hemalatha or ID 6099466), clean slate
-        if (Array.isArray(parsed) && parsed.some((p: Player) => p.id === '6099466' || p.id === 'BT-6099466' || p.name === 'Bhadraksh Hemalatha')) {
-          localStorage.setItem('bt360_squad', '[]');
-          return [];
+        if (Array.isArray(parsed)) {
+          // Strip any accidental match-title entries (e.g. "Team A v Team B") from squad
+          const valid = parsed.filter((p: Player) => p.name && !/\s+v(?:s)?\s+/i.test(p.name));
+          if (valid.length !== parsed.length) {
+            localStorage.setItem('bt360_squad', JSON.stringify(valid));
+          }
+          return valid;
         }
         return parsed;
       }
@@ -121,15 +119,7 @@ export function App() {
   const [stadiumTiers, setStadiumTiers] = useState<StadiumTier[]>(() => {
     try {
       const saved = localStorage.getItem('bt360_stadiumTiers');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.some((t: StadiumTier) => t.club_id === '13108')) {
-          localStorage.removeItem('bt360_stadiumTiers');
-          return [];
-        }
-        return parsed;
-      }
-      return [];
+      return saved ? JSON.parse(saved) : [];
     } catch {
       return [];
     }
@@ -138,15 +128,7 @@ export function App() {
   const [finances, setFinances] = useState<FinancialRecord[]>(() => {
     try {
       const saved = localStorage.getItem('bt360_finances');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.some((f: FinancialRecord) => f.club_id === '13108')) {
-          localStorage.removeItem('bt360_finances');
-          return [];
-        }
-        return parsed;
-      }
-      return [];
+      return saved ? JSON.parse(saved) : [];
     } catch {
       return [];
     }

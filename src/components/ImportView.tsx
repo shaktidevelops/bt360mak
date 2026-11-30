@@ -1142,7 +1142,45 @@ export const ImportView: React.FC<ImportViewProps> = ({
     // Strip Battrick top navbar (#menubarwrapper) so navbar links (squad.asp, finances.asp, etc.) never cause false detection!
     const bodyInput = input.replace(/<div\s+id=["']menubarwrapper["'][\s\S]*?(?=<div\s+id=["']page["']|$)/i, '');
 
-    // 0. EXPLICIT PAVILION / CLUB OFFICE CHECK FIRST (<body id="office">, <title>Battrick - Pavilion</title>, id="officeInfo")
+    // 0A. EXPLICIT MATCH SCORECARD CHECK FIRST (<body id="matchinfo">, class="scorecard", First Innings of:)
+    // Must run BEFORE playerdetails/squad because scorecards contain playerdetails.asp links for every player!
+    const isExplicitScorecard =
+      input.includes('<body id="matchinfo"') ||
+      input.includes('<body id="matchinfofc"') ||
+      bodyInput.includes('class="scorecard"') ||
+      bodyInput.includes('First Innings of:');
+
+    if (isExplicitScorecard) {
+      const scorecard = parseBattrickScorecard(bodyInput, formatArg, club.id);
+      if (scorecard && (scorecard.battingPerformances.length > 0 || scorecard.bowlingPerformances.length > 0)) {
+        const newMatch: MatchRecord = {
+          id: scorecard.matchId,
+          club_id: club.id,
+          match_date: scorecard.matchDate,
+          match_type: scorecard.format,
+          opponent_club: scorecard.opponent,
+          venue: scorecard.venue,
+          pitch_type: scorecard.pitchType,
+          result: scorecard.result,
+          status: 'completed',
+          scoreSummary: scorecard.somnathRuns ? `${club.name !== 'Awaiting Club Import' ? club.name : 'Club'} ${scorecard.somnathRuns} runs` : undefined,
+          topPerformer: scorecard.battingPerformances[0]?.playerName 
+            ? `${scorecard.battingPerformances[0].playerName} (${scorecard.battingPerformances[0].runs} runs)` 
+            : undefined,
+          scorecardData: scorecard
+        };
+
+        setParseResult({
+          type: 'fixtures',
+          count: 1,
+          title: `Match Scorecard Detected: ${scorecard.format} vs ${scorecard.opponent} (Match Date: ${scorecard.rawMatchDate || scorecard.matchDate})`,
+          matches: [newMatch]
+        });
+        return;
+      }
+    }
+
+    // 0B. EXPLICIT PAVILION / CLUB OFFICE CHECK (<body id="office">, <title>Battrick - Pavilion</title>, id="officeInfo")
     if (
       input.includes('<body id="office"') ||
       input.includes('<title>Battrick - Pavilion</title>') ||
@@ -1165,8 +1203,7 @@ export const ImportView: React.FC<ImportViewProps> = ({
     // 1. PLAYER DETAILS DOMAIN (playerdetails.asp) OR SQUAD ROSTER (squad.asp) — using stripped bodyInput!
     const isSinglePlayerPage = input.includes('<body id="playerdetails"') ||
                                input.includes('id="playerdetails"') ||
-                               input.includes('&#187; Details</title>') ||
-                               (bodyInput.includes('playerdetails.asp') && !bodyInput.includes('squad.asp') && !bodyInput.includes('class="player"'));
+                               input.includes('&#187; Details</title>');
     if (isSinglePlayerPage || (bodyInput.includes('Leadership:') && bodyInput.includes('Experience:') && !bodyInput.includes('squad.asp') && (bodyInput.match(/class="player"/g) || []).length <= 1)) {
       const singleP = parseBattrickPlayerDetails(bodyInput, club.id, squad);
       if (singleP && singleP.name) {
