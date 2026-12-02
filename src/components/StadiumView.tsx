@@ -133,7 +133,7 @@ export const StadiumView: React.FC<StadiumViewProps> = ({ tiers = [], club }) =>
 
         <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
           <div className="flex justify-between text-xs text-slate-500 font-bold mb-2">
-            <span>10,000 (Current)</span>
+            <span>{currentTotal > 0 ? `${currentTotal.toLocaleString()} (Current)` : '10,000 (Min)'}</span>
             <span>15,000 (Recommended)</span>
             <span>20,000</span>
             <span>25,000 (Championship)</span>
@@ -180,7 +180,7 @@ export const StadiumView: React.FC<StadiumViewProps> = ({ tiers = [], club }) =>
                   {currentStanding.toLocaleString()}
                 </td>
                 <td className="py-3.5 px-3 text-center text-slate-500">
-                  {((currentStanding / currentTotal) * 100).toFixed(1)}%
+                  {currentTotal > 0 ? ((currentStanding / currentTotal) * 100).toFixed(1) : '0.0'}%
                 </td>
                 <td className="py-3.5 px-3 text-center text-emerald-700 font-bold">
                   68.0%
@@ -207,7 +207,7 @@ export const StadiumView: React.FC<StadiumViewProps> = ({ tiers = [], club }) =>
                   {currentUncovered.toLocaleString()}
                 </td>
                 <td className="py-3.5 px-3 text-center text-slate-500">
-                  {((currentUncovered / currentTotal) * 100).toFixed(1)}%
+                  {currentTotal > 0 ? ((currentUncovered / currentTotal) * 100).toFixed(1) : '0.0'}%
                 </td>
                 <td className="py-3.5 px-3 text-center text-emerald-700 font-bold">
                   23.0%
@@ -234,7 +234,7 @@ export const StadiumView: React.FC<StadiumViewProps> = ({ tiers = [], club }) =>
                   {currentCovered.toLocaleString()}
                 </td>
                 <td className="py-3.5 px-3 text-center text-slate-500">
-                  {((currentCovered / currentTotal) * 100).toFixed(1)}%
+                  {currentTotal > 0 ? ((currentCovered / currentTotal) * 100).toFixed(1) : '0.0'}%
                 </td>
                 <td className="py-3.5 px-3 text-center text-emerald-700 font-bold">
                   7.0%
@@ -261,7 +261,7 @@ export const StadiumView: React.FC<StadiumViewProps> = ({ tiers = [], club }) =>
                   {currentMembers.toLocaleString()}
                 </td>
                 <td className="py-3.5 px-3 text-center text-slate-500">
-                  {((currentMembers / currentTotal) * 100).toFixed(1)}%
+                  {currentTotal > 0 ? ((currentMembers / currentTotal) * 100).toFixed(1) : '0.0'}%
                 </td>
                 <td className="py-3.5 px-3 text-center text-emerald-700 font-bold">
                   2.0%

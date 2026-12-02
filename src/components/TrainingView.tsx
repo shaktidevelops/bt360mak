@@ -200,7 +200,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
             <span>Active 10-Net Training Allocations & Pop Velocities</span>
           </h3>
           <span className="text-xs text-slate-500">
-            Training Type strictly: Batting, Bowling, Keeping, Fielding
+            Disciplines: Batting, Bowling, Keeping, Fielding, Stamina
           </span>
         </div>
 
@@ -299,7 +299,7 @@ export const TrainingView: React.FC<TrainingViewProps> = ({
                   <div className="font-mono font-bold text-slate-900">
                     {isAssigned ? (
                       <span className={isWonderkid ? 'text-amber-700' : 'text-emerald-700'}>
-                        ~{net.pops_estimated_weeks} Weeks (Friday 05:00 UTC)
+                        ~{net.pops_estimated_weeks ?? '8-12'} Weeks (Friday 05:00 UTC)
                       </span>
                     ) : (
                       <span className="text-slate-400">Awaiting Assignment</span>

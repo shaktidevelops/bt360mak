@@ -69,16 +69,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ events }) => {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 bg-slate-100 p-1.5 rounded-xl border border-slate-200 self-start lg:self-auto">
+        <div className="flex items-center gap-2 bg-slate-100 p-1.5 rounded-xl border border-slate-200 self-start lg:self-auto shrink-0">
           <button
             onClick={() => setActiveSubTab('calendar')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-black transition-all cursor-pointer ${
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-black transition-all cursor-pointer whitespace-nowrap ${
               activeSubTab === 'calendar'
                 ? 'bg-emerald-600 text-white shadow-md'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <CalendarDays className="w-4 h-4" />
+            <CalendarDays className="w-4 h-4 shrink-0" />
             <span>Season Calendar</span>
             <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono ${activeSubTab === 'calendar' ? 'bg-emerald-800 text-emerald-100' : 'bg-white text-slate-600'}`}>
               {calendarEvents.length}
@@ -87,13 +87,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({ events }) => {
 
           <button
             onClick={() => setActiveSubTab('diary')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-black transition-all cursor-pointer ${
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-black transition-all cursor-pointer whitespace-nowrap ${
               activeSubTab === 'diary'
                 ? 'bg-emerald-600 text-white shadow-md'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <BookOpen className="w-4 h-4" />
+            <BookOpen className="w-4 h-4 shrink-0" />
             <span>Team Diary</span>
             <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono ${activeSubTab === 'diary' ? 'bg-emerald-800 text-emerald-100' : 'bg-white text-slate-600'}`}>
               {diaryEvents.length}

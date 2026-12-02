@@ -7,6 +7,8 @@ interface StaffViewProps {
 }
 
 export const StaffView: React.FC<StaffViewProps> = ({ staff }) => {
+  const totalStaffWage = staff.reduce((sum, m) => sum + (m.weeklyWage || 0), 0);
+
   return (
     <div className="space-y-6">
       {/* Staff Header */}
@@ -27,12 +29,21 @@ export const StaffView: React.FC<StaffViewProps> = ({ staff }) => {
         <div className="bg-slate-50 px-4 py-2 rounded-xl border border-slate-200 text-center shadow-xs">
           <span className="text-[10px] uppercase font-bold text-slate-500">Total Staff Wage Bill</span>
           <div className="text-xl font-black font-mono text-emerald-700">
-            £15,650 / wk
+            £{totalStaffWage.toLocaleString()} / wk
           </div>
         </div>
       </div>
 
       {/* Staff Department Cards */}
+      {staff.length === 0 ? (
+        <div className="sovereign-card p-10 rounded-2xl text-center border border-dashed border-slate-300">
+          <Briefcase className="w-10 h-10 text-emerald-600/50 mx-auto mb-3" />
+          <h3 className="text-base font-black text-slate-900">No Backroom Staff Data Loaded</h3>
+          <p className="text-xs text-slate-600 mt-1 max-w-md mx-auto">
+            Import your Battrick Pavilion (<code>office.asp</code>) or Finances (<code>finances.asp</code>) page to populate your coaching, sports psychology, and physio staff roster.
+          </p>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {staff.map((member) => {
           const isPsych = member.role.includes('Psychologist');
@@ -84,6 +95,7 @@ export const StaffView: React.FC<StaffViewProps> = ({ staff }) => {
           );
         })}
       </div>
+      )}
     </div>
   );
 };

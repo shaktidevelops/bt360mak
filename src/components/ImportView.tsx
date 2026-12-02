@@ -30,6 +30,7 @@ import {
   Trash2,
   AlertTriangle,
   Play,
+  ExternalLink,
   FileCode,
   FolderUp,
   Layers,
@@ -1747,39 +1748,46 @@ export const ImportView: React.FC<ImportViewProps> = ({
         setRawText('');
         setParseResult(null);
       } else if (parseResult.type === 'squad' && parseResult.players && parseResult.players.length > 0) {
-        const formatted: Player[] = parseResult.players.map((p, idx) => ({
-          id: p.id || String(6099450 + idx),
-          club_id: club.id,
-          name: p.name || `Player ${idx + 1}`,
-          age: p.age || 21,
-          wage: p.wage || 540,
-          batting_hand: p.batting_hand || 'RHB',
-          bowling_type: p.bowling_type || 'Right-arm Medium',
-          batting: p.batting || 'competent',
-          bowling: p.bowling || 'feeble',
-          keeping: p.keeping || 'abysmal',
-          fielding: p.fielding || 'competent',
-          consistency: p.consistency || 'competent',
-          concentration: p.concentration || 'competent',
-          stamina: p.stamina || 'competent',
-          form: p.form || 'superb',
-          fatigue: p.fatigue || 'sublime',
-          leadership: p.leadership || 'competent',
-          experience: p.experience || 'feeble',
-          bti: p.bti || 6500,
-          subskill: p.subskill || 6.20,
-          active_net: 'Unassigned',
-          market_value: p.market_value || 450000,
-          tactical_role: p.tactical_role || (p.age && p.age <= 18 ? 'Wonderkid Trainee' : 'Senior Player'),
-          is_wonderkid: p.is_wonderkid || (p.age ? p.age <= 18 : false),
-          uniqueRecords: p.uniqueRecords || ['Official Registered Squad Member'],
-          statsFC: { ...EMPTY_STATS },
-          statsOD: { ...EMPTY_STATS },
-          statsT20: { ...EMPTY_STATS },
-          statsU19: { ...EMPTY_STATS },
-          statsNational: { ...EMPTY_STATS },
-          statsFriendly: { ...EMPTY_STATS }
-        }));
+        const existingById = new Map<string, Player>();
+        squad.forEach(p => existingById.set(p.id, p));
+
+        const formatted: Player[] = parseResult.players.map((p, idx) => {
+          const pId = p.id || String(6099450 + idx);
+          const prev = existingById.get(pId);
+          return {
+            id: pId,
+            club_id: club.id,
+            name: p.name || prev?.name || `Player ${idx + 1}`,
+            age: p.age || prev?.age || 21,
+            wage: p.wage || prev?.wage || 540,
+            batting_hand: p.batting_hand || prev?.batting_hand || 'RHB',
+            bowling_type: p.bowling_type || prev?.bowling_type || 'Right-arm Medium',
+            batting: p.batting || prev?.batting || 'competent',
+            bowling: p.bowling || prev?.bowling || 'feeble',
+            keeping: p.keeping || prev?.keeping || 'abysmal',
+            fielding: p.fielding || prev?.fielding || 'competent',
+            consistency: p.consistency || prev?.consistency || 'competent',
+            concentration: p.concentration || prev?.concentration || 'competent',
+            stamina: p.stamina || prev?.stamina || 'competent',
+            form: p.form || prev?.form || 'superb',
+            fatigue: p.fatigue || prev?.fatigue || 'sublime',
+            leadership: p.leadership || prev?.leadership || 'competent',
+            experience: p.experience || prev?.experience || 'feeble',
+            bti: p.bti || prev?.bti || 6500,
+            subskill: p.subskill ?? prev?.subskill ?? 0,
+            active_net: prev?.active_net || 'Unassigned',
+            market_value: p.market_value || prev?.market_value || 450000,
+            tactical_role: p.tactical_role || prev?.tactical_role || (p.age && p.age <= 18 ? 'Wonderkid Trainee' : 'Senior Player'),
+            is_wonderkid: p.is_wonderkid ?? prev?.is_wonderkid ?? (p.age ? p.age <= 18 : false),
+            uniqueRecords: p.uniqueRecords || prev?.uniqueRecords || ['Official Registered Squad Member'],
+            statsFC: prev?.statsFC || { ...EMPTY_STATS },
+            statsOD: prev?.statsOD || { ...EMPTY_STATS },
+            statsT20: prev?.statsT20 || { ...EMPTY_STATS },
+            statsU19: prev?.statsU19 || { ...EMPTY_STATS },
+            statsNational: prev?.statsNational || { ...EMPTY_STATS },
+            statsFriendly: prev?.statsFriendly || { ...EMPTY_STATS }
+          };
+        });
 
         onImportSquad(formatted);
         localStorage.setItem('bt360_squad', JSON.stringify(formatted));
@@ -1810,7 +1818,11 @@ export const ImportView: React.FC<ImportViewProps> = ({
         setParseResult(null);
       } else if (parseResult.type === 'finances' && parseResult.finances) {
         if (onImportFinances) onImportFinances(parseResult.finances);
-        if (parseResult.clubUpdates) onImportClub({ ...club, ...parseResult.clubUpdates });
+        if (parseResult.clubUpdates) {
+          const mergedClub = { ...club, ...parseResult.clubUpdates };
+          onImportClub(mergedClub);
+          localStorage.setItem('bt360_club', JSON.stringify(mergedClub));
+        }
         localStorage.setItem('bt360_finances', JSON.stringify(parseResult.finances));
 
         syncToGoogleSheets({ 
@@ -1841,7 +1853,11 @@ export const ImportView: React.FC<ImportViewProps> = ({
         setParseResult(null);
       } else if (parseResult.type === 'ground' && parseResult.stadiumTiers) {
         if (onImportStadium) onImportStadium(parseResult.stadiumTiers);
-        if (parseResult.clubUpdates) onImportClub({ ...club, ...parseResult.clubUpdates });
+        if (parseResult.clubUpdates) {
+          const mergedClub = { ...club, ...parseResult.clubUpdates };
+          onImportClub(mergedClub);
+          localStorage.setItem('bt360_club', JSON.stringify(mergedClub));
+        }
         localStorage.setItem('bt360_stadiumTiers', JSON.stringify(parseResult.stadiumTiers));
 
         syncToGoogleSheets({ 
@@ -2883,7 +2899,7 @@ export const ImportView: React.FC<ImportViewProps> = ({
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[10px] uppercase font-bold text-slate-500 mr-1 flex items-center gap-1">
                 <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                <span>All 9 Battrick Domains:</span>
+                <span>All 10 Battrick Domains:</span>
               </span>
               {[
                 { id: 'office', label: 'Pavilion', icon: Building },
@@ -3287,17 +3303,19 @@ The engine automatically detects Match Scorecards (FC, OD, BT20), Squad Rosters,
                 href={GOOGLE_SHEET_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs shadow-sm transition-all"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs shadow-sm transition-all whitespace-nowrap"
               >
-                Open Google Sheet &nearr;
+                <span>Open Google Sheet</span>
+                <ExternalLink className="w-3.5 h-3.5" />
               </a>
               <a
                 href={APPS_SCRIPT_EDITOR_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs shadow-sm transition-all"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs shadow-sm transition-all whitespace-nowrap"
               >
-                Open Apps Script &nearr;
+                <span>Open Apps Script</span>
+                <ExternalLink className="w-3.5 h-3.5" />
               </a>
             </div>
           </div>

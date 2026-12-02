@@ -186,10 +186,10 @@ export const YouthView: React.FC<YouthViewProps> = ({ squad, club, onPromotePlay
             <span className="text-[10px] text-emerald-700 font-bold">{Math.floor(bankedITS / 35)} Full Pulls Ready</span>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-center min-w-[170px] shadow-xs">
-            <div className="flex items-center justify-between text-[10px] uppercase font-black text-slate-500 mb-1">
+          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-center min-w-[205px] shadow-xs">
+            <div className="flex items-center justify-between gap-2 text-[10px] uppercase font-black text-slate-500 mb-1">
               <span>Weekly Investment</span>
-              <span className="text-amber-700 font-mono font-bold">Lvl 20 (Max)</span>
+              <span className="text-amber-700 font-mono font-bold whitespace-nowrap">Lvl 20 (Max)</span>
             </div>
             <div className="text-xl font-black font-mono text-slate-900 mb-1">
               £{weeklyInvestment.toLocaleString()}/wk
@@ -225,11 +225,17 @@ export const YouthView: React.FC<YouthViewProps> = ({ squad, club, onPromotePlay
               <span className="text-xs font-black uppercase text-amber-800">Reserve Pull #2 (Next Saturday)</span>
             </div>
             <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 font-mono font-black">
-              35 ITS Banked
+              {bankedITS} ITS Banked
             </span>
           </div>
           <div className="mt-2 text-xs text-slate-700">
-            After this pull, you will still retain <strong className="text-emerald-700 font-bold font-mono">{remainingBankAfterPull} ITS points</strong> in reserve, allowing an immediate second 35-ITS wonderkid pull next week!
+            {remainingBankAfterPull >= 35 ? (
+              <>After this pull, you will still retain <strong className="text-emerald-700 font-bold font-mono">{remainingBankAfterPull} ITS points</strong> in reserve, allowing an immediate second 35-ITS wonderkid pull next week!</>
+            ) : remainingBankAfterPull >= 0 ? (
+              <>After this pull, you will retain <strong className="text-emerald-700 font-bold font-mono">{remainingBankAfterPull} ITS points</strong> in reserve toward your next pull.</>
+            ) : (
+              <>You need <strong className="text-amber-700 font-bold font-mono">{Math.abs(remainingBankAfterPull)} more ITS points</strong> ({Math.ceil(Math.abs(remainingBankAfterPull) / 3)} Sunday updates) to fund this pull.</>
+            )}
           </div>
         </div>
       </div>

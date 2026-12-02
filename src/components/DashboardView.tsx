@@ -139,7 +139,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="text-sm sm:text-base xl:text-[17px] font-black font-mono text-emerald-700 mt-1 whitespace-nowrap">
             £{club.bank_balance.toLocaleString()}
           </div>
-          <div className="text-xs text-slate-500 mt-0.5 truncate">Solvent Capital</div>
+          <div className="text-xs text-slate-500 mt-0.5 truncate">
+            {club.bank_balance > 0 ? 'Solvent Capital' : 'Awaiting Import'}
+          </div>
         </div>
 
         <div className="p-3.5 rounded-2xl sovereign-card min-w-0" title={`£${totalMarketVal.toLocaleString()}`}>
@@ -185,7 +187,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="text-sm sm:text-base xl:text-[17px] font-black font-mono text-teal-700 mt-1 whitespace-nowrap">
             {club.form_avg}
           </div>
-          <div className="text-xs text-slate-500 mt-0.5 truncate">High Cohesion</div>
+          <div className="text-xs text-slate-500 mt-0.5 truncate">
+            {club.form_avg && club.form_avg !== '—' ? 'Active Morale' : 'Awaiting Import'}
+          </div>
         </div>
 
         <div className="p-3.5 rounded-2xl sovereign-card-gold min-w-0" title={`${club.its_points || 0} ITS Banked`}>
@@ -429,7 +433,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </span>
                 </div>
                 <div className="text-xs text-slate-600 mt-1">
-                  {kid.tactical_role} &bull; <span className="font-mono font-semibold text-slate-700">{kid.batting_hand}</span> &bull; <span className="font-mono text-cyan-800 font-bold">{formatBowlingType(kid.bowling_type)}</span>
+                  {kid.tactical_role || 'Squad Member'}
+                  {kid.batting_hand ? <> &bull; <span className="font-mono font-semibold text-slate-700">{kid.batting_hand}</span></> : null}
+                  {formatBowlingType(kid.bowling_type) ? <> &bull; <span className="font-mono text-cyan-800 font-bold">{formatBowlingType(kid.bowling_type)}</span></> : null}
                 </div>
                 <div className="flex items-center gap-3 mt-2 text-xs font-mono">
                   <span className="text-slate-600">BTI: <strong className="text-emerald-700 font-bold">{kid.bti.toLocaleString()}</strong></span>

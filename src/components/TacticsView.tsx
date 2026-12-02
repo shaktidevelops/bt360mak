@@ -177,6 +177,7 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
 
   // Guaranteed UNIQUE 11-player lineup state
   const [lineupPlayerIds, setLineupPlayerIds] = useState<string[]>(() => {
+    if (squad.length === 0) return [];
     const usedIds = new Set<string>();
     return defaultLineupBlueprint.map((bp, idx) => {
       let found = squad.find(p => cleanId(p.id) === bp.targetId && !usedIds.has(cleanId(p.id)));
@@ -190,9 +191,9 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
         found = squad[idx % squad.length];
       }
       const selectedClean = cleanId(found?.id);
-      usedIds.add(selectedClean);
+      if (selectedClean) usedIds.add(selectedClean);
       return selectedClean;
-    });
+    }).filter(Boolean);
   });
 
   const [lineupAggressions, setLineupAggressions] = useState<BattrickAggression[]>(
@@ -344,12 +345,21 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
     setBowlerOvers(getFormatBowlerDefaults(fmt));
   };
 
-  // Resolve player objects in lineup
+  // Resolve player objects in lineup (never emit undefined entries)
   const active11Players = useMemo(() => {
-    return lineupPlayerIds.map((id, idx) => {
-      return squad.find(p => cleanId(p.id) === id) || squad[idx % squad.length] || squad[0];
-    });
+    if (squad.length === 0) return [];
+    return lineupPlayerIds
+      .map((id, idx) => squad.find(p => cleanId(p.id) === id) || squad[idx % squad.length] || squad[0])
+      .filter((p): p is Player => Boolean(p));
   }, [lineupPlayerIds, squad]);
+
+  React.useEffect(() => {
+    if (squad.length > 0 && lineupPlayerIds.length === 0) {
+      autoOptimizeForFormat(matchFormat);
+    } else if (squad.length === 0 && lineupPlayerIds.length > 0) {
+      setLineupPlayerIds([]);
+    }
+  }, [squad.length]);
 
   // 5-Man Bowling Attack from the 11
   const bowlingAttack = useMemo(() => {
@@ -608,6 +618,15 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
       {/* VIEW 1: INTERACTIVE 1 TO 11 BATTING LINEUP */}
       {activeTab === 'lineup' && (
         <div className="space-y-4">
+          {active11Players.length === 0 ? (
+            <div className="sovereign-card p-10 rounded-2xl text-center border border-dashed border-slate-300">
+              <Users className="w-10 h-10 text-emerald-600/50 mx-auto mb-3" />
+              <h3 className="text-base font-black text-slate-900">Squad Roster is Empty</h3>
+              <p className="text-xs text-slate-600 mt-1 max-w-md mx-auto">
+                Import your Battrick Squad (<code>squad.asp</code>) from <strong className="text-emerald-700">Import Battrick</strong> to auto-generate your Best XI, captaincy &amp; keeper assignments, and 5-phase bowling spells.
+              </p>
+            </div>
+          ) : (
           <div className="sovereign-card p-5 rounded-2xl shadow-md border-slate-200">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 text-xs">
               <span className="font-black uppercase text-emerald-700">
@@ -741,6 +760,7 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
               })}
             </div>
           </div>
+          )}
         </div>
       )}
 

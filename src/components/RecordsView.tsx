@@ -33,13 +33,13 @@ export const RecordsView: React.FC<RecordsViewProps> = ({ records, club, onNavig
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
             {['ALL', 'BATTING', 'BOWLING', 'PARTNERSHIP', 'TEAM'].map((cat) => (
               <button
                 key={cat}
                 onClick={() => setSelectedCategory(cat)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                   selectedCategory === cat
                     ? 'bg-emerald-600 text-white shadow font-bold'
                     : 'text-slate-600 hover:text-slate-900'
@@ -53,10 +53,10 @@ export const RecordsView: React.FC<RecordsViewProps> = ({ records, club, onNavig
           {onNavigateToImport && (
             <button
               onClick={onNavigateToImport}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white text-xs font-bold transition-all cursor-pointer shadow-sm"
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white text-xs font-bold transition-all cursor-pointer shadow-sm whitespace-nowrap"
               title="Upload new Battrick scorecard"
             >
-              <Upload className="w-3.5 h-3.5" />
+              <Upload className="w-3.5 h-3.5 shrink-0" />
               <span>Import Scorecard</span>
             </button>
           )}

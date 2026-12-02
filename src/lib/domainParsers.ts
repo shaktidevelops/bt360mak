@@ -324,7 +324,7 @@ export function parseBattrickCalendar(input: string): CalendarEvent[] {
       const isToday = /class=["'][^"']*today/i.test(trAttrs);
       const lower = info.toLowerCase();
 
-      let type: CalendarEvent['type'] = 'SPONSOR_PAYMENT';
+      let type: CalendarEvent['type'] = 'CLUB_EVENT';
       let importance: CalendarEvent['importance'] = isToday ? 'CRITICAL' : 'NORMAL';
 
       if (lower.includes('fc matches') || lower.includes('first class')) {

@@ -103,7 +103,7 @@ export interface CalendarEvent {
   date: string;
   dayOfWeek: string;
   time: string;
-  type: 'MATCH_FC' | 'MATCH_OD' | 'MATCH_T20' | 'TRAINING_POP' | 'FINANCE_UPDATE' | 'YOUTH_DRAFT' | 'SPONSOR_PAYMENT';
+  type: 'MATCH_FC' | 'MATCH_OD' | 'MATCH_T20' | 'TRAINING_POP' | 'FINANCE_UPDATE' | 'YOUTH_DRAFT' | 'SPONSOR_PAYMENT' | 'CLUB_EVENT';
   title: string;
   details: string;
   venue?: string;

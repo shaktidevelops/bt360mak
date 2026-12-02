@@ -96,9 +96,9 @@ export const SquadView: React.FC<SquadViewProps> = ({ squad, onViewDossier, onNa
             <Users className="w-4 h-4 text-emerald-600" />
             <span>Squad Master Roster & Complete 11-Skills Register</span>
           </div>
-          <h2 className="text-3xl font-black text-slate-900 mt-1 flex items-center gap-3">
+          <h2 className="text-3xl font-black text-slate-900 mt-1 flex flex-wrap items-center gap-3">
             <span>First XI & Reserve Squad Intel</span>
-            <span className="text-xs px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono font-bold">
+            <span className="text-xs px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 font-mono font-bold whitespace-nowrap">
               {filteredSquad.length} Players Available
             </span>
           </h2>

@@ -1,4 +1,50 @@
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
+
+class TabErrorBoundary extends React.Component<
+  { tabKey: string; onResetTab: () => void; children: React.ReactNode },
+  { hasError: boolean; errorMessage: string }
+> {
+  constructor(props: { tabKey: string; onResetTab: () => void; children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, errorMessage: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, errorMessage: error?.message || 'Unexpected rendering error' };
+  }
+
+  componentDidUpdate(prevProps: { tabKey: string }) {
+    if (prevProps.tabKey !== this.props.tabKey && this.state.hasError) {
+      this.setState({ hasError: false, errorMessage: '' });
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="sovereign-card p-8 rounded-2xl border border-rose-200 bg-rose-50/70 text-center space-y-3">
+          <h3 className="text-base font-black text-rose-800">Something went wrong in this view</h3>
+          <p className="text-xs text-rose-700 font-mono">{this.state.errorMessage}</p>
+          <div className="flex items-center justify-center gap-2 pt-2">
+            <button
+              onClick={() => this.setState({ hasError: false, errorMessage: '' })}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+            >
+              Retry View
+            </button>
+            <button
+              onClick={this.props.onResetTab}
+              className="px-4 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 text-xs font-bold cursor-pointer"
+            >
+              Go to Overview
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 import { Header } from './components/Header';
 import { Footer } from './components/Footer';
 import { Sidebar, TabType } from './components/Sidebar';
@@ -258,6 +304,7 @@ export function App() {
         />
 
         <main className="flex-1 p-5 lg:p-7 w-full min-w-0 max-w-[1600px] mx-auto overflow-y-auto">
+          <TabErrorBoundary tabKey={currentTab} onResetTab={() => setCurrentTab('overview')}>
           {currentTab === 'overview' && (
             <DashboardView 
               club={club} 
@@ -420,6 +467,7 @@ export function App() {
               }}
             />
           )}
+          </TabErrorBoundary>
         </main>
       </div>
 

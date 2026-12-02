@@ -48,7 +48,9 @@ export const FinancesView: React.FC<FinancesViewProps> = ({ finances, club }) =>
     category: 'Awaiting Financial Ingestion'
   };
 
-  const projectedWeeklyProfit = latestRecord.net_weekly_pnl - wageAdjustment;
+  const safeNum = (v: number): number => (v === 0 ? 0 : v);
+  const safeNetPnl = safeNum(latestRecord.net_weekly_pnl);
+  const projectedWeeklyProfit = safeNum(safeNetPnl - wageAdjustment);
   const projectedAnnualSurplus = latestRecord.cumulative_bank_balance + (projectedWeeklyProfit * 16);
 
   // Aggregate metrics across filtered data
@@ -56,10 +58,13 @@ export const FinancesView: React.FC<FinancesViewProps> = ({ finances, club }) =>
   const totalFilteredOutflow = filteredFinances.reduce((acc, f) => acc + f.total_outflow, 0);
   const totalFilteredNet = filteredFinances.reduce((acc, f) => acc + f.net_weekly_pnl, 0);
 
-  const gatePct = Math.round((latestRecord.gate_receipts / latestRecord.total_inflow) * 100);
-  const sponsorPct = Math.round((latestRecord.sponsors / latestRecord.total_inflow) * 100);
-  const merchPct = Math.round((latestRecord.merchandise / latestRecord.total_inflow) * 100);
-  const prizePct = Math.round((latestRecord.prize_money / latestRecord.total_inflow) * 100);
+  const hasInflow = latestRecord.total_inflow > 0;
+  const gatePct = hasInflow ? Math.round((latestRecord.gate_receipts / latestRecord.total_inflow) * 100) : 0;
+  const sponsorPct = hasInflow ? Math.round((latestRecord.sponsors / latestRecord.total_inflow) * 100) : 0;
+  const merchPct = hasInflow ? Math.round((latestRecord.merchandise / latestRecord.total_inflow) * 100) : 0;
+  const prizePct = hasInflow ? Math.round((latestRecord.prize_money / latestRecord.total_inflow) * 100) : 0;
+  const wageToTurnoverPct = hasInflow ? ((latestRecord.player_wages / latestRecord.total_inflow) * 100).toFixed(1) : '0.0';
+  const hasFinancialData = finances.length > 0 || latestRecord.cumulative_bank_balance > 0;
 
   return (
     <div className="space-y-6">
@@ -83,7 +88,9 @@ export const FinancesView: React.FC<FinancesViewProps> = ({ finances, club }) =>
             <ShieldCheck className="w-5 h-5 text-emerald-600" />
             <div>
               <div className="text-[10px] uppercase font-bold text-slate-500">Financial Rating</div>
-              <div className="text-sm font-extrabold text-emerald-800">AAA Sovereign Grade</div>
+              <div className="text-sm font-extrabold text-emerald-800">
+                {hasFinancialData ? (latestRecord.cumulative_bank_balance >= 0 ? 'AAA Sovereign Grade' : 'Overdraft Watch') : 'Awaiting Import'}
+              </div>
             </div>
           </div>
         </div>
@@ -96,14 +103,14 @@ export const FinancesView: React.FC<FinancesViewProps> = ({ finances, club }) =>
               £{latestRecord.cumulative_bank_balance.toLocaleString()}
             </div>
             <div className="text-[11px] text-emerald-700 mt-1 flex items-center gap-1 font-semibold">
-              <TrendingUp className="w-3 h-3" /> Fully solvent capital buffer
+              <TrendingUp className="w-3 h-3" /> {hasFinancialData ? 'Verified treasury balance' : 'Import finances.asp to track'}
             </div>
           </div>
 
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 shadow-xs">
             <span className="text-[10px] uppercase font-bold text-slate-500">Latest Weekly Net P&L</span>
-            <div className={`text-2xl font-black font-mono mt-0.5 ${latestRecord.net_weekly_pnl >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
-              {latestRecord.net_weekly_pnl >= 0 ? '+' : ''}£{latestRecord.net_weekly_pnl.toLocaleString()}
+            <div className={`text-2xl font-black font-mono mt-0.5 ${safeNetPnl >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+              {safeNetPnl > 0 ? '+' : ''}£{safeNetPnl.toLocaleString()}
             </div>
             <div className="text-[11px] text-slate-500 mt-1">
               Inflow £{latestRecord.total_inflow.toLocaleString()} | Out £{latestRecord.total_outflow.toLocaleString()}
@@ -113,7 +120,7 @@ export const FinancesView: React.FC<FinancesViewProps> = ({ finances, club }) =>
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 shadow-xs">
             <span className="text-[10px] uppercase font-bold text-slate-500">Wage-to-Turnover Ratio</span>
             <div className="text-2xl font-black font-mono text-amber-700 mt-0.5">
-              {((latestRecord.player_wages / latestRecord.total_inflow) * 100).toFixed(1)}%
+              {wageToTurnoverPct}%
             </div>
             <div className="text-[11px] text-emerald-700 mt-1 font-semibold">
               Benchmark &lt; 30% (Optimal)
@@ -207,19 +214,25 @@ export const FinancesView: React.FC<FinancesViewProps> = ({ finances, club }) =>
               <th className="py-3 px-3 text-right">Gate (£)</th>
               <th className="py-3 px-3 text-right">Sponsors (£)</th>
               <th className="py-3 px-3 text-right">Merch (£)</th>
-              <th className="py-3 px-3 text-right">Prize (£)</th>
-              <th className="py-3 px-3 text-right text-emerald-700 font-black">Total In (£)</th>
-              <th className="py-3 px-3 text-right">Player Wages</th>
-              <th className="py-3 px-3 text-right">Staff Wages</th>
-              <th className="py-3 px-3 text-right">Upkeep</th>
-              <th className="py-3 px-3 text-right">Academy</th>
-              <th className="py-3 px-3 text-right text-rose-600 font-black">Total Out (£)</th>
-              <th className="py-3 px-3 text-right font-black">Net P&L (£)</th>
-              <th className="py-3 px-4 text-right font-black">Treasury (£)</th>
+              <th className="py-3 px-3 text-right whitespace-nowrap">Prize (£)</th>
+              <th className="py-3 px-3 text-right text-emerald-700 font-black whitespace-nowrap">Total In (£)</th>
+              <th className="py-3 px-3 text-right whitespace-nowrap">Player Wages</th>
+              <th className="py-3 px-3 text-right whitespace-nowrap">Staff Wages</th>
+              <th className="py-3 px-3 text-right whitespace-nowrap">Upkeep</th>
+              <th className="py-3 px-3 text-right whitespace-nowrap">Academy</th>
+              <th className="py-3 px-3 text-right text-rose-600 font-black whitespace-nowrap">Total Out (£)</th>
+              <th className="py-3 px-3 text-right font-black whitespace-nowrap">Net P&L (£)</th>
+              <th className="py-3 px-4 text-right font-black whitespace-nowrap">Treasury (£)</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 font-mono">
-            {filteredFinances.map((rec) => {
+            {filteredFinances.length === 0 ? (
+              <tr>
+                <td colSpan={13} className="py-8 px-4 text-center font-sans text-xs text-slate-500">
+                  No financial ledger entries imported yet. Paste your Battrick <strong className="text-emerald-700">Finances (finances.asp)</strong> page in Import Battrick.
+                </td>
+              </tr>
+            ) : filteredFinances.map((rec) => {
               const isProfit = rec.net_weekly_pnl >= 0;
               return (
                 <tr key={rec.id} className="hover:bg-emerald-50/50 transition-colors">
@@ -373,7 +386,7 @@ export const FinancesView: React.FC<FinancesViewProps> = ({ finances, club }) =>
               <div className="pt-2 border-t border-slate-200 flex justify-between items-center text-xs">
                 <span className="text-slate-500 font-semibold">Simulated Net Profit / Wk:</span>
                 <span className={`text-base font-black font-mono ${projectedWeeklyProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
-                  {projectedWeeklyProfit >= 0 ? '+' : ''}£{projectedWeeklyProfit.toLocaleString()}
+                  {projectedWeeklyProfit > 0 ? '+' : ''}£{projectedWeeklyProfit.toLocaleString()}
                 </span>
               </div>
             </div>
