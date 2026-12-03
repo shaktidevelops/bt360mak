@@ -189,12 +189,16 @@ export const YouthView: React.FC<YouthViewProps> = ({ squad, club, onPromotePlay
           <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-center min-w-[205px] shadow-xs">
             <div className="flex items-center justify-between gap-2 text-[10px] uppercase font-black text-slate-500 mb-1">
               <span>Weekly Investment</span>
-              <span className="text-amber-700 font-mono font-bold whitespace-nowrap">Lvl 20 (Max)</span>
+              <span className="text-amber-700 font-mono font-bold whitespace-nowrap capitalize">
+                {club?.youth_academy_level || (weeklyInvestment >= 20000 ? 'Superb' : 'Active')}
+              </span>
             </div>
             <div className="text-xl font-black font-mono text-slate-900 mb-1">
               £{weeklyInvestment.toLocaleString()}/wk
             </div>
-            <span className="text-[10px] text-emerald-700 font-bold block">+3 ITS Added Every Sunday</span>
+            <span className="text-[10px] text-emerald-700 font-bold block">
+              {weeklyInvestment > 0 ? `+${Math.max(1, Math.round(weeklyInvestment / 6667))} ITS / Week` : 'Import club.asp to sync'}
+            </span>
           </div>
         </div>
       </div>

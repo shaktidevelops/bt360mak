@@ -64,7 +64,8 @@ import {
   parseBattrickDiary,
   parseBattrickCalendar,
   parseBattrickNets,
-  parseBattrickFinances
+  parseBattrickFinances,
+  parseBattrickClubInfo
 } from '../lib/domainParsers';
 
 export interface ImportHistoryEntry {
@@ -379,7 +380,8 @@ export const ImportView: React.FC<ImportViewProps> = ({
   onImportRecords,
   onImportStadium,
   onImportNets,
-  onImportCalendar
+  onImportCalendar,
+  onImportStaff
 }) => {
   // Tabs: Single Paste (Default), Bulk Multi-File, 1-Click Browser Button, Domain Presets, Sheet, and JSON
   const [activeImportTab, setActiveImportTab] = useState<'paste' | 'bulk' | 'bookmarklet' | 'domains' | 'sheet' | 'json'>('paste');
@@ -399,6 +401,7 @@ export const ImportView: React.FC<ImportViewProps> = ({
     stadiumTiers?: StadiumTier[];
     matches?: MatchRecord[];
     nets?: NetAllocation[];
+    staff?: StaffMember[];
     calendarEvents?: CalendarEvent[];
     trainingLogs?: any[];
     message?: string;
@@ -809,6 +812,7 @@ export const ImportView: React.FC<ImportViewProps> = ({
       let updatedFinances: FinancialRecord[] = [];
       let updatedStadiumTiers: StadiumTier[] = [];
       let updatedNets: NetAllocation[] = [];
+      let updatedStaff: StaffMember[] = [];
       let updatedCalendarEvents: CalendarEvent[] = [];
       const resultsLog: Array<{
         fileName: string;
@@ -922,6 +926,28 @@ export const ImportView: React.FC<ImportViewProps> = ({
                 title: `${pavilionData.clubUpdates.name || club.name} Intel`,
                 status: 'success',
                 details: `Manager: ${pavilionData.clubUpdates.manager || 'Updated'} • Stadium: ${pavilionData.clubUpdates.stadium_name || 'Updated'} (${(pavilionData.clubUpdates.stadium_capacity || 0).toLocaleString()} cap) • ITS: ${pavilionData.clubUpdates.its_points ?? 0}`
+              });
+              continue;
+            }
+          }
+
+          // A2B. CLUB INFORMATION DOMAIN (<body id="club">, <title>Battrick - Club Information</title>, id="clubinfo")
+          if (
+            content.includes('<body id="club"') ||
+            content.includes('<title>Battrick - Club Information</title>') ||
+            content.includes('id="clubinfo"') ||
+            content.includes('id="backroomstaff"')
+          ) {
+            const clubInfo = parseBattrickClubInfo(content, club.id);
+            if (clubInfo) {
+              updatedClubUpdates = { ...updatedClubUpdates, ...clubInfo.clubUpdates };
+              if (clubInfo.staff.length > 0) updatedStaff = clubInfo.staff;
+              resultsLog.push({
+                fileName: file.name,
+                type: 'Club Info',
+                title: `${clubInfo.clubUpdates.name || club.name} Operations`,
+                status: 'success',
+                details: `Academy: ${clubInfo.clubUpdates.youth_academy_level || 'Updated'} • ITS: ${clubInfo.clubUpdates.its_points ?? 0} • ${clubInfo.staff.length} Staff Depts`
               });
               continue;
             }
@@ -1240,6 +1266,10 @@ export const ImportView: React.FC<ImportViewProps> = ({
         onImportNets(updatedNets);
         localStorage.setItem('bt360_nets', JSON.stringify(updatedNets));
       }
+      if (updatedStaff.length > 0 && onImportStaff) {
+        onImportStaff(updatedStaff);
+        localStorage.setItem('bt360_staff', JSON.stringify(updatedStaff));
+      }
       if (updatedCalendarEvents.length > 0 && onImportCalendar) {
         onImportCalendar(updatedCalendarEvents);
       }
@@ -1370,6 +1400,26 @@ export const ImportView: React.FC<ImportViewProps> = ({
           title: `Battrick Pavilion Detected: ${pavilionData.clubUpdates.name || club.name} (${pavilionData.clubUpdates.id ? '#' + pavilionData.clubUpdates.id : 'Headquarters'})`,
           clubUpdates: pavilionData.clubUpdates,
           stadiumTiers: pavilionData.stadiumTiers
+        });
+        return;
+      }
+    }
+
+    // 0B2. EXPLICIT CLUB INFORMATION CHECK (<body id="club">, <title>Battrick - Club Information</title>, id="clubinfo")
+    if (
+      input.includes('<body id="club"') ||
+      input.includes('<title>Battrick - Club Information</title>') ||
+      input.includes('id="clubinfo"') ||
+      input.includes('id="backroomstaff"')
+    ) {
+      const clubInfo = parseBattrickClubInfo(input, club.id);
+      if (clubInfo) {
+        setParseResult({
+          type: 'office',
+          count: 1,
+          title: `Battrick Club Information Detected: ${clubInfo.clubUpdates.name || club.name} (${clubInfo.staff.length} Staff Departments, ${clubInfo.clubUpdates.its_points ?? 0} ITS)`,
+          clubUpdates: clubInfo.clubUpdates,
+          staff: clubInfo.staff
         });
         return;
       }
@@ -1993,10 +2043,15 @@ export const ImportView: React.FC<ImportViewProps> = ({
           onImportStadium(parseResult.stadiumTiers);
           localStorage.setItem('bt360_stadiumTiers', JSON.stringify(parseResult.stadiumTiers));
         }
+        if (parseResult.staff && parseResult.staff.length > 0 && onImportStaff) {
+          onImportStaff(parseResult.staff);
+          localStorage.setItem('bt360_staff', JSON.stringify(parseResult.staff));
+        }
 
         syncToGoogleSheets({
           club: updatedClub,
-          stadium: parseResult.stadiumTiers && parseResult.stadiumTiers.length > 0 ? parseResult.stadiumTiers : undefined
+          stadium: parseResult.stadiumTiers && parseResult.stadiumTiers.length > 0 ? parseResult.stadiumTiers : undefined,
+          staff: parseResult.staff && parseResult.staff.length > 0 ? parseResult.staff : undefined
         }).then(r => setSheetSyncBanner({ ok: r.success, text: r.message }));
 
         const newEntry: ImportHistoryEntry = {
@@ -3163,19 +3218,44 @@ The engine automatically detects Match Scorecards (FC, OD, BT20), Squad Rosters,
                         <span className="font-bold text-slate-800">{parseResult.clubUpdates.stadium_name} ({parseResult.clubUpdates.stadium_capacity?.toLocaleString() || club.stadium_capacity?.toLocaleString()} cap)</span>
                       </div>
                     )}
+                    {parseResult.clubUpdates.youth_academy_level && (
+                      <div className="p-2 bg-white rounded-lg border border-slate-200">
+                        <span className="text-slate-400">Academy: </span>
+                        <span className="font-bold text-emerald-700 capitalize">{parseResult.clubUpdates.youth_academy_level} (£{(parseResult.clubUpdates.youth_investment || 0).toLocaleString()}/wk)</span>
+                      </div>
+                    )}
+                    {parseResult.clubUpdates.fan_club_members !== undefined && (
+                      <div className="p-2 bg-white rounded-lg border border-slate-200">
+                        <span className="text-slate-400">Members: </span>
+                        <span className="font-bold text-slate-800">{parseResult.clubUpdates.fan_club_members.toLocaleString()} ({parseResult.clubUpdates.fan_mood || '—'})</span>
+                      </div>
+                    )}
+                    {parseResult.clubUpdates.morale && (
+                      <div className="p-2 bg-white rounded-lg border border-slate-200">
+                        <span className="text-slate-400">Morale / Sponsors: </span>
+                        <span className="font-bold text-slate-800 capitalize">{parseResult.clubUpdates.morale} / {parseResult.clubUpdates.sponsor_confidence || '—'}</span>
+                      </div>
+                    )}
                     {parseResult.clubUpdates.bank_balance !== undefined && (
                       <div className="p-2 bg-white rounded-lg border border-slate-200">
                         <span className="text-slate-400">Balance: </span>
                         <span className="font-bold text-emerald-700">£{parseResult.clubUpdates.bank_balance.toLocaleString()}</span>
                       </div>
                     )}
-                    {parseResult.clubUpdates.fan_club_members !== undefined && (
-                      <div className="p-2 bg-white rounded-lg border border-slate-200">
-                        <span className="text-slate-400">Fan Club: </span>
-                        <span className="font-bold text-slate-800">{parseResult.clubUpdates.fan_club_members.toLocaleString()} ({parseResult.clubUpdates.fan_mood || 'Active'})</span>
-                      </div>
-                    )}
                   </div>
+
+                  {parseResult.staff && parseResult.staff.length > 0 && (
+                    <div className="pt-2 border-t border-slate-200">
+                      <div className="text-[10px] uppercase font-bold text-slate-500 mb-1.5">Backroom Staff Detected ({parseResult.staff.length} Active Departments):</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {parseResult.staff.map(s => (
+                          <span key={s.id} className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-bold">
+                            {s.name} (£{s.weeklyWage.toLocaleString()}/wk)
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 

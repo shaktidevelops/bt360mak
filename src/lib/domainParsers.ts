@@ -1,10 +1,12 @@
 import {
+  Club,
   Player,
   PlayerStats,
   CalendarEvent,
   TrainingLog,
   NetAllocation,
-  FinancialRecord
+  FinancialRecord,
+  StaffMember
 } from '../types/database';
 import { EMPTY_STATS } from './matchStatsEngine';
 
@@ -626,4 +628,175 @@ export function parseBattrickFinances(input: string, clubId: string): { finances
     finances: [record],
     bankBalance: bankBalance || undefined
   };
+}
+
+export interface ParsedClubInfoResult {
+  clubUpdates: Partial<Club>;
+  staff: StaffMember[];
+  expectations: {
+    fc?: string;
+    od?: string;
+    t20?: string;
+  };
+}
+
+/**
+ * Parses Battrick Club Information page (club.asp) into Club updates, Youth Academy state, and Backroom Staff.
+ */
+export function parseBattrickClubInfo(input: string, clubId: string): ParsedClubInfoResult | null {
+  const isClubInfo =
+    input.includes('<body id="club"') ||
+    input.includes('<title>Battrick - Club Information</title>') ||
+    input.includes('id="clubinfo"') ||
+    input.includes('id="backroomstaff"');
+
+  if (!isClubInfo) return null;
+
+  const extractCellText = (id: string): string => {
+    const rx = new RegExp(`<td[^>]*id=["']${id}["'][^>]*>([\\s\\S]*?)<\\/td>`, 'i');
+    const m = input.match(rx);
+    if (!m) return '';
+    return m[1]
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&#163;|&pound;/gi, '£')
+      .replace(/&rsquo;|&apos;/gi, "'")
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  };
+
+  const clubUpdates: Partial<Club> = {};
+
+  // Extract teamID & club name from #pagetitle
+  const titleM = input.match(/<div[^>]*id=["']pagetitle["'][^>]*>[\s\S]*?<a[^>]*office\.asp\?teamID=(\d+)[^>]*>([^<]+)<\/a>\s*(?:&#187;|»)\s*Club Information/i);
+  if (titleM) {
+    clubUpdates.id = titleM[1];
+    clubUpdates.name = titleM[2].trim();
+  }
+
+  const academyCondition = extractCellText('club_academy_condition');
+  if (academyCondition) {
+    clubUpdates.youth_academy_level = academyCondition;
+  }
+
+  const investText = extractCellText('club_academy_investment');
+  if (investText) {
+    const invNum = parseInt(investText.replace(/[^0-9]/g, ''), 10);
+    if (!isNaN(invNum)) clubUpdates.youth_investment = invNum;
+  }
+
+  const itsText = extractCellText('club_academy_its');
+  if (itsText) {
+    const itsNum = parseInt(itsText.replace(/[^0-9]/g, ''), 10);
+    if (!isNaN(itsNum)) clubUpdates.its_points = itsNum;
+  }
+
+  const sponsorsMood = extractCellText('club_sponsors_mood');
+  if (sponsorsMood) clubUpdates.sponsor_confidence = sponsorsMood;
+
+  const morale = extractCellText('club_morale');
+  if (morale) clubUpdates.morale = morale;
+
+  const membersText = extractCellText('club_members');
+  if (membersText) {
+    const memNum = parseInt(membersText.replace(/[^0-9]/g, ''), 10);
+    if (!isNaN(memNum)) clubUpdates.fan_club_members = memNum;
+  }
+
+  const membersMood = extractCellText('club_members_confidence');
+  if (membersMood) clubUpdates.fan_mood = membersMood;
+
+  const expectations = {
+    fc: extractCellText('fc_epectations') || undefined,
+    od: extractCellText('od_epectations') || undefined,
+    t20: extractCellText('tt_epectations') || undefined,
+  };
+
+  const staffSpecs: Array<{
+    cellId: string;
+    role: string;
+    label: string;
+    synergyBonus: string;
+    impactDescription: string;
+  }> = [
+    {
+      cellId: 'club_bowling_coaches',
+      role: 'Bowling Coach',
+      label: 'Bowling Coaches',
+      synergyBonus: 'Bowling Net Pop Acceleration',
+      impactDescription: 'Accelerates weekly bowling skill progression across all allocated bowling training nets.'
+    },
+    {
+      cellId: 'club_batting_coaches',
+      role: 'Batting Coach',
+      label: 'Batting Coaches',
+      synergyBonus: 'Batting Net Pop Acceleration',
+      impactDescription: 'Accelerates weekly batting skill progression across all allocated batting training nets.'
+    },
+    {
+      cellId: 'club_fielding_coaches',
+      role: 'Fielding Coach',
+      label: 'Fielding Coaches',
+      synergyBonus: 'Fielding Net Pop Acceleration',
+      impactDescription: 'Improves catching, ground-fielding, and throwing progression in fielding nets.'
+    },
+    {
+      cellId: 'club_keeping_coaches',
+      role: 'Wicket Keeping Coach',
+      label: 'Wicket Keeping Coaches',
+      synergyBonus: 'Keeper Net Pop Acceleration',
+      impactDescription: 'Sharpens glovework and reduces bye concessions through keeping net training.'
+    },
+    {
+      cellId: 'club_stamina_coaches',
+      role: 'Stamina Coach',
+      label: 'Stamina & Conditioning Coaches',
+      synergyBonus: 'Fitness & Fatigue Recovery',
+      impactDescription: 'Boosts stamina training absorption and speeds up post-match fitness recovery.'
+    },
+    {
+      cellId: 'club_sports_psychologists',
+      role: 'Sports Psychologist',
+      label: 'Sports Psychologists',
+      synergyBonus: 'Consistency & Concentration',
+      impactDescription: 'Stabilizes club morale, form retention, and secondary mental skill training.'
+    },
+    {
+      cellId: 'club_pr_officers',
+      role: 'Public Relations Officer',
+      label: 'Public Relations Officers',
+      synergyBonus: 'Members & Fan Confidence',
+      impactDescription: 'Grows supporter membership count and improves fan confidence for higher gate receipts.'
+    },
+    {
+      cellId: 'club_financial_advisors',
+      role: 'Financial Advisor',
+      label: 'Financial Advisors',
+      synergyBonus: 'Interest & Sponsor Revenue',
+      impactDescription: 'Maximizes weekly bank interest yield and strengthens sponsor confidence.'
+    }
+  ];
+
+  const staff: StaffMember[] = [];
+  staffSpecs.forEach((spec) => {
+    const countText = extractCellText(spec.cellId);
+    const count = parseInt(countText.replace(/[^0-9]/g, ''), 10) || 0;
+    if (count > 0) {
+      staff.push({
+        id: `${clubId}-${spec.cellId}`,
+        role: spec.role,
+        name: `${count}× ${spec.label}`,
+        skillLevel: `${count} Active`,
+        weeklyWage: count * 1250,
+        impactDescription: spec.impactDescription,
+        synergyBonus: spec.synergyBonus
+      });
+    }
+  });
+
+  if (Object.keys(clubUpdates).length === 0 && staff.length === 0) {
+    return null;
+  }
+
+  return { clubUpdates, staff, expectations };
 }

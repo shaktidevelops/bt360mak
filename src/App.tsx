@@ -465,6 +465,9 @@ export function App() {
               onImportCalendar={(newEvents) => {
                 setCalendar(newEvents);
               }}
+              onImportStaff={(newStaff) => {
+                setStaff(newStaff);
+              }}
             />
           )}
           </TabErrorBoundary>
